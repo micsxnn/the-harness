@@ -126,6 +126,11 @@ headerbar:backdrop {{ background: {p['chrome']}; }}
 .pill:hover {{ background: {p['hover']}; color: {p['text']}; }}
 .pill label {{ font-size: 11px; }}
 .pill image {{ color: {p['secondary']}; }}
+.pill:checked {{
+    background: {p['accent_soft']};
+    border-color: {p['accent_border']};
+    color: {p['accent']};
+}}
 
 .sidebar {{
     background: {p['sidebar']};

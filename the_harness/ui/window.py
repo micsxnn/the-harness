@@ -171,6 +171,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
             on_stop=self.stop,
             on_approval_change=self._approval_changed,
             approval=self.config.approval,
+            on_plan_change=self._plan_changed,
+            plan=self.config.plan_mode,
         )
         composer_wrap.append(self.composer)
         composer_clamp.set_child(composer_wrap)
@@ -398,6 +400,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
     def _settings_changed(self) -> None:
         self.composer.set_approval(self.config.approval)
+        self.composer.set_plan(self.config.plan_mode)
         self.sidebar.set_workspace(str(self.config.workspace))
         self._update_header()
         if self._session is not None and not self._session.get("messages"):
@@ -406,6 +409,9 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
     def _approval_changed(self, mode: str) -> None:
         self.config.approval = mode
+
+    def _plan_changed(self, plan: bool) -> None:
+        self.config.plan_mode = plan
 
     # ------------------------------------------------------------------ model
     def _open_model_popover(self, button: Gtk.Button) -> None:
@@ -535,7 +541,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         session["provider"] = provider.get("id")
         session["provider_name"] = provider.get("name")
         session["model"] = self.config.active_model
-        workspace = Workspace(self._workspace_path())
+        workspace = Workspace(self._workspace_path(), confined=self.config.approval != "full")
         session["workspace"] = str(workspace.root)
         self.store.save(session)
 
@@ -558,6 +564,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
             gate=self._gate,
             allowlist=allowlist,
             max_steps=self.config.max_steps,
+            plan_mode=self.config.plan_mode,
         )
         thread = threading.Thread(
             target=self._run_agent,

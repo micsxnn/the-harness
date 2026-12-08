@@ -25,7 +25,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--workspace", help="pasta de trabalho (padrão: a das configurações)")
     parser.add_argument("--provider", help="id do provedor configurado")
     parser.add_argument("--model", help="modelo a usar")
-    parser.add_argument("--readonly", action="store_true", help="bloqueia escrita, bash e webfetch")
+    parser.add_argument(
+        "--plan",
+        "--readonly",
+        dest="plan",
+        action="store_true",
+        help="modo plano: bloqueia escrita, bash e webfetch (--readonly é o nome antigo)",
+    )
     parser.add_argument("--save", action="store_true", help="salva a sessão e a deixa aberta na GUI")
     parser.add_argument("--version", action="version", version=f"The Harness {APP_VERSION}")
     return parser
@@ -59,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         print("O provedor não tem API key.", file=sys.stderr)
         return 1
 
-    workspace = Workspace(args.workspace or config.workspace)
+    workspace = Workspace(args.workspace or config.workspace, confined=config.approval != "full")
     messages: list[dict] = [{"role": "user", "content": prompt}]
     store = SessionStore()
 
@@ -85,9 +91,10 @@ def main(argv: list[str] | None = None) -> int:
         Tools(workspace),
         emit=emit,
         cancel=threading.Event(),
-        approval_mode="readonly" if args.readonly else "auto",
+        approval_mode="auto",
         gate=ApprovalGate(),
         max_steps=config.max_steps,
+        plan_mode=args.plan,
     )
     agent.run(messages)
     if args.save:

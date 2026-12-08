@@ -69,6 +69,13 @@ class ToolsTest(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.tools.run("read", {"path": str(outside)})
 
+    def test_unconfined_workspace_reaches_other_folders(self) -> None:
+        outside = Path(self._tmp.name).parent / "full_access_probe.txt"
+        outside.write_text("fora do workspace", encoding="utf-8")
+        self.addCleanup(outside.unlink)
+        tools = Tools(Workspace(self.root, confined=False))
+        self.assertIn("fora do workspace", tools.run("read", {"path": str(outside)}))
+
     def test_list_glob_and_grep(self) -> None:
         self.tools.run("write", {"path": "src/one.py", "content": "def alpha():\n    return 1\n"})
         self.tools.run("write", {"path": "src/two.txt", "content": "alpha beta\n"})

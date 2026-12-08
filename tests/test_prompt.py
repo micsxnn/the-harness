@@ -7,6 +7,25 @@ from pathlib import Path
 from the_harness.core.prompt import MAX_INSTRUCTION_CHARS, project_instructions, system_prompt
 
 
+class ModePromptTest(unittest.TestCase):
+    def test_default_prompt_is_confined_and_not_plan(self) -> None:
+        prompt = system_prompt("/tmp/ws", "m")
+        self.assertNotIn("PLAN MODE", prompt)
+        self.assertNotIn("Full access", prompt)
+        self.assertIn("Work inside it.", prompt)
+
+    def test_plan_mode_tells_the_model_not_to_change_anything(self) -> None:
+        prompt = system_prompt("/tmp/ws", "m", plan=True)
+        self.assertIn("PLAN MODE is on", prompt)
+        self.assertIn("Do not edit", prompt)
+
+    def test_full_access_mentions_paths_outside_workspace(self) -> None:
+        prompt = system_prompt("/tmp/ws", "m", confined=False)
+        self.assertIn("Full access", prompt)
+        self.assertIn("Use absolute paths", prompt)
+        self.assertNotIn("Work inside it.", prompt)
+
+
 class ProjectInstructionsTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

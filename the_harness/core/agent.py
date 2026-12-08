@@ -21,6 +21,13 @@ LOOP_MESSAGE = (
     "tente outro comando ou explique o bloqueio ao usuário."
 )
 CANCEL_MESSAGE = "Execução cancelada pelo usuário antes desta ferramenta terminar."
+# "ask" pergunta antes de ferramentas que alteram o computador; "auto" e "full" não perguntam.
+# "full" também libera caminhos fora do workspace (ver Workspace.confined).
+APPROVAL_MODES = ("ask", "auto", "full")
+PLAN_MESSAGE = (
+    "Modo plano ativo: ferramentas que alteram o computador (write, edit, bash, webfetch) "
+    "estão desligadas. Investigue com read, list, glob e grep e apresente um plano ao usuário."
+)
 
 
 class ApprovalGate:
@@ -73,12 +80,15 @@ class Agent:
         allowlist: set[str] | None = None,
         max_steps: int = 24,
         context_budget: int = DEFAULT_CONTEXT_BUDGET,
+        plan_mode: bool = False,
     ):
         self.provider = provider
         self.tools = tools
         self.emit = emit
         self.cancel = cancel
-        self.approval_mode = approval_mode
+        # Unknown modes fall back to the safest one.
+        self.approval_mode = approval_mode if approval_mode in APPROVAL_MODES else "ask"
+        self.plan_mode = plan_mode
         self.gate = gate or ApprovalGate()
         self.allowlist = allowlist if allowlist is not None else set()
         self.max_steps = max_steps
@@ -112,7 +122,17 @@ class Agent:
                 history, pruned = compact_wire(messages, self.context_budget)
                 if pruned:
                     self.emit({"type": "context_compacted", "pruned": pruned})
-                wire = [{"role": "system", "content": system_prompt(str(self.tools.workspace.root), self.provider.model)}]
+                wire = [
+                    {
+                        "role": "system",
+                        "content": system_prompt(
+                            str(self.tools.workspace.root),
+                            self.provider.model,
+                            plan=self.plan_mode,
+                            confined=self.tools.workspace.confined,
+                        ),
+                    }
+                ]
                 wire.extend(history)
                 turn = self.provider.stream(
                     wire,
@@ -165,8 +185,8 @@ class Agent:
                     if looping:
                         decision = "loop"
                     elif name in DANGEROUS_TOOLS:
-                        if self.approval_mode == "readonly":
-                            decision = "deny"
+                        if self.plan_mode:
+                            decision = "plan"
                         elif self.approval_mode == "ask" and name not in self.allowlist:
                             self.gate.create(call_id)
                             self.emit(
@@ -195,6 +215,9 @@ class Agent:
                     started = time.monotonic()
                     if decision == "loop":
                         output = LOOP_MESSAGE.format(n=REPEAT_LIMIT)
+                        ok = False
+                    elif decision == "plan":
+                        output = PLAN_MESSAGE
                         ok = False
                     elif decision == "deny":
                         output = "Permissão negada pelo usuário. Explique o que precisaria e siga sem executar."

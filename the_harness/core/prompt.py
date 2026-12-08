@@ -26,12 +26,29 @@ def project_instructions(root: str | Path) -> str:
     return ""
 
 
-def system_prompt(workspace: str, model: str) -> str:
+PLAN_NOTE = (
+    "\n\nPLAN MODE is on: you may only investigate (read, list, glob, grep). Do not edit "
+    "files or run commands. Explore what you need, then answer with a numbered plan: goal, "
+    "files involved, steps and risks. End by asking the user to confirm before you act."
+)
+
+FULL_ACCESS_NOTE = (
+    "\n\nFull access: the user allowed you to read and change files anywhere on this computer. "
+    "Use absolute paths when a task needs them, and only touch what the task requires."
+)
+
+
+def system_prompt(workspace: str, model: str, plan: bool = False, confined: bool = True) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
     instructions = project_instructions(workspace)
     extra = ""
     if instructions:
         extra = f"\n\nInstruções do projeto (definidas pelo usuário; siga-as):\n{instructions}\n"
+    scope = "Work inside it." if confined else "Work inside it unless the task needs other paths."
+    if plan:
+        extra += PLAN_NOTE
+    if not confined:
+        extra += FULL_ACCESS_NOTE
     return f"""You are The Harness, a precise and helpful coding agent running on the user's computer.
 
 Workspace: {workspace}
@@ -39,7 +56,7 @@ Operational system: {platform.system()} {platform.release()}
 Today: {today}
 Model: {model}
 
-You can read and edit files and run shell commands through the provided tools. Every file path is relative to the workspace. Work inside it, act directly instead of only describing what you would do, and verify your changes (run tests or the code when possible).
+You can read and edit files and run shell commands through the provided tools. Every file path is relative to the workspace. {scope} Act directly instead of only describing what you would do, and verify your changes (run tests or the code when possible).
 
 Guidelines:
 - Answer in the language the user used, including the very first line. Never start with an English sentence.

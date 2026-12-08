@@ -20,7 +20,7 @@ from .widgets import app_icon_image, pill
 APPROVAL_OPTIONS = [
     ("ask", "Perguntar quando necessário"),
     ("auto", "Automático"),
-    ("readonly", "Somente leitura"),
+    ("full", "Acesso total"),
 ]
 THEMES = [("system", "Sistema"), ("light", "Claro"), ("dark", "Escuro")]
 
@@ -161,9 +161,22 @@ class SettingsWindow(Gtk.Window):
         self.approval_dropdown.connect("notify::selected", self._on_approval)
         card.append(
             self._row(
-                "Aprovação de ferramentas",
-                "Decide quando o agente pode escrever, rodar comandos e buscar URLs.",
+                "Nível de acesso",
+                "Decide quando o agente pode escrever, rodar comandos e buscar URLs. "
+                "Acesso total também libera arquivos fora da pasta de trabalho.",
                 self.approval_dropdown,
+            )
+        )
+
+        self.plan_switch = Gtk.Switch()
+        self.plan_switch.set_valign(Gtk.Align.CENTER)
+        self.plan_switch.set_active(self.config.plan_mode)
+        self.plan_switch.connect("notify::active", self._on_plan)
+        card.append(
+            self._row(
+                "Modo plano",
+                "O agente só investiga e propõe um plano, sem alterar arquivos nem rodar comandos.",
+                self.plan_switch,
             )
         )
 
@@ -185,7 +198,13 @@ class SettingsWindow(Gtk.Window):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row.append(self.workspace_value)
         row.append(choose)
-        card.append(self._row("Workspace", "Todas as ferramentas ficam presas a esta pasta.", row))
+        card.append(
+            self._row(
+                "Workspace",
+                "Pasta de trabalho do agente. Fora do modo Acesso total, as ferramentas ficam presas a ela.",
+                row,
+            )
+        )
 
     def _build_provider(self, page: Gtk.Box) -> None:
         card = self._section(page, "Provedor")
@@ -288,6 +307,11 @@ class SettingsWindow(Gtk.Window):
         index = dropdown.get_selected()
         if 0 <= index < len(APPROVAL_OPTIONS):
             self.config.approval = APPROVAL_OPTIONS[index][0]
+            self._on_changed()
+
+    def _on_plan(self, switch: Gtk.Switch, _param) -> None:
+        if self.config.plan_mode != switch.get_active():
+            self.config.plan_mode = switch.get_active()
             self._on_changed()
 
     def _on_steps(self, spin: Gtk.SpinButton) -> None:

@@ -1,4 +1,4 @@
-"""The message composer: multiline entry, send/stop and approval mode."""
+"""The message composer: multiline entry, send/stop, plan toggle and access mode."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from .icons import icon
 APPROVAL_LABELS = {
     "ask": "Aprovar",
     "auto": "Automático",
-    "readonly": "Só leitura",
+    "full": "Acesso total",
 }
-APPROVAL_ORDER = ["ask", "auto", "readonly"]
+APPROVAL_ORDER = ["ask", "auto", "full"]
 
 
 class Composer(Gtk.Box):
@@ -26,13 +26,17 @@ class Composer(Gtk.Box):
         on_stop: Callable[[], None],
         on_approval_change: Callable[[str], None],
         approval: str = "ask",
+        on_plan_change: Callable[[bool], None] | None = None,
+        plan: bool = False,
     ):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._on_send = on_send
         self._on_stop = on_stop
         self._on_approval_change = on_approval_change
+        self._on_plan_change = on_plan_change or (lambda _plan: None)
         self._running = False
         self._approval = approval
+        self._plan = plan
 
         frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         frame.add_css_class("composer-frame")
@@ -68,9 +72,21 @@ class Composer(Gtk.Box):
         hint.set_hexpand(True)
         footer.append(hint)
 
+        self.plan_button = Gtk.ToggleButton(label="Plano")
+        self.plan_button.add_css_class("pill")
+        self.plan_button.set_tooltip_text(
+            "Modo plano: o agente só investiga e propõe um plano, sem alterar nada"
+        )
+        self.plan_button.set_active(self._plan)
+        self.plan_button.connect("toggled", self._on_plan_toggled)
+        footer.append(self.plan_button)
+
         self.approval_button = Gtk.Button()
         self.approval_button.add_css_class("pill")
-        self.approval_button.set_tooltip_text("Mudar o modo de aprovação de ferramentas")
+        self.approval_button.set_tooltip_text(
+            "Nível de acesso: Aprovar pergunta antes de alterar arquivos ou rodar comandos; "
+            "Automático não pergunta; Acesso total também libera arquivos fora da pasta de trabalho"
+        )
         self._approval_label = Gtk.Label(label="")
         self.approval_button.set_child(self._approval_label)
         self.approval_button.connect("clicked", self._cycle_approval)
@@ -118,6 +134,18 @@ class Composer(Gtk.Box):
 
     def _sync_approval(self) -> None:
         self._approval_label.set_text(APPROVAL_LABELS[self._approval])
+
+    def set_plan(self, plan: bool) -> None:
+        self._plan = bool(plan)
+        if self.plan_button.get_active() != self._plan:
+            self.plan_button.set_active(self._plan)
+
+    def _on_plan_toggled(self, button: Gtk.ToggleButton) -> None:
+        plan = button.get_active()
+        if plan == self._plan:
+            return
+        self._plan = plan
+        self._on_plan_change(plan)
 
     def _sync_send_button(self) -> None:
         if self._running:

@@ -54,11 +54,12 @@ Open **Ajustes** (`Ctrl+,`) → **Provedor**. Presets are included for Numes, Op
 
 - **Enter** sends, **Shift+Enter** inserts a newline.
 - **Ctrl+N** new session, **Ctrl+,** settings, **Ctrl+B** sidebar, **Ctrl+L** focus the composer, **Esc** stops a run.
-- The composer pill cycles the approval mode:
+- The composer pill cycles the access level:
   - **Aprovar** — asks before `write`, `edit`, `bash` and `webfetch`;
   - **Automático** — runs everything without asking;
-  - **Só leitura** — blocks all mutating tools.
-- The workspace button at the bottom of the sidebar chooses the folder the agent can touch. Paths are sandboxed to it.
+  - **Acesso total** — runs everything without asking and may touch paths outside the workspace.
+- The **Plano** toggle in the composer blocks `write`, `edit`, `bash` and `webfetch`: the agent investigates and proposes a numbered plan, then waits for your go-ahead.
+- The workspace button at the bottom of the sidebar chooses the folder the agent can touch. Outside **Acesso total**, paths are sandboxed to it.
 
 ## Headless mode
 
@@ -69,7 +70,7 @@ The same agent loop runs in a terminal — useful for scripts and CI:
   --workspace ~/projeto --save
 ```
 
-Flags: `--provider`, `--model`, `--workspace`, `--readonly`, `--save`, `--version`.
+Flags: `--provider`, `--model`, `--workspace`, `--plan` (alias `--readonly`), `--save`, `--version`.
 
 ## Build from source
 

@@ -52,7 +52,7 @@ class AgentTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_agent(self, turns, mode="ask", allowlist=None):
+    def run_agent(self, turns, mode="ask", allowlist=None, plan_mode=False):
         provider = FakeProvider(turns)
         agent = Agent(
             provider,
@@ -63,6 +63,7 @@ class AgentTest(unittest.TestCase):
             gate=ApprovalGate(),
             allowlist=allowlist,
             max_steps=6,
+            plan_mode=plan_mode,
         )
         messages = [{"role": "user", "content": "faça"}]
         agent.run(messages)
@@ -78,14 +79,32 @@ class AgentTest(unittest.TestCase):
         self.assertTrue(any(e["type"] == "tool_end" and e["ok"] for e in self.events))
         self.assertIn({"type": "run_done", "reason": "complete"}, self.events)
 
-    def test_readonly_blocks_write(self) -> None:
+    def test_plan_mode_blocks_write(self) -> None:
         messages = self.run_agent(
             [tool_turn("write", {"path": "out.txt", "content": "no"}), Turn(content="fim")],
-            mode="readonly",
+            mode="auto",
+            plan_mode=True,
         )
         self.assertFalse((self.root / "out.txt").exists())
-        tool_message = messages[2]
-        self.assertIn("Permissão negada", tool_message["content"])
+        self.assertIn("Modo plano", messages[2]["content"])
+
+    def test_plan_mode_still_allows_reading(self) -> None:
+        (self.root / "a.txt").write_text("conteúdo", encoding="utf-8")
+        messages = self.run_agent(
+            [tool_turn("read", {"path": "a.txt"}), Turn(content="fim")],
+            mode="ask",
+            plan_mode=True,
+        )
+        self.assertIn("conteúdo", messages[2]["content"])
+        self.assertFalse(any(e["type"] == "approval_request" for e in self.events))
+
+    def test_full_access_runs_without_asking(self) -> None:
+        self.run_agent(
+            [tool_turn("write", {"path": "out.txt", "content": "ok"}), Turn(content="fim")],
+            mode="full",
+        )
+        self.assertEqual((self.root / "out.txt").read_text(), "ok")
+        self.assertFalse(any(e["type"] == "approval_request" for e in self.events))
 
     def test_auto_mode_runs_dangerous_tool(self) -> None:
         self.run_agent(
