@@ -62,6 +62,34 @@ class ToolsTest(unittest.TestCase):
             )
         self.assertEqual((self.root / "a.txt").read_text(), "abc\n")
 
+    def test_edit_falls_back_to_indentation_free_match(self) -> None:
+        body = "def main():\n        return calcula(1)\n"
+        self.tools.run("write", {"path": "a.py", "content": body})
+        output = self.tools.run(
+            "edit",
+            {"path": "a.py", "old_string": "    return calcula(1)", "new_string": "    return calcula(2)"},
+        )
+        self.assertIn("editado", output)
+        # the file's indentation wins: the model had it wrong, the file is right
+        self.assertEqual((self.root / "a.py").read_text(), "def main():\n        return calcula(2)\n")
+
+    def test_edit_fuzzy_match_with_trailing_whitespace(self) -> None:
+        self.tools.run("write", {"path": "a.txt", "content": "fim   \n"})
+        self.tools.run("edit", {"path": "a.txt", "old_string": "fim\n", "new_string": "fim!\n"})
+        self.assertEqual((self.root / "a.txt").read_text(), "fim!\n")
+
+    def test_edit_fuzzy_ambiguous_still_fails(self) -> None:
+        self.tools.run("write", {"path": "a.txt", "content": "  x\n    x\n"})
+        with self.assertRaises(ToolError):
+            self.tools.run("edit", {"path": "a.txt", "old_string": "x", "new_string": "y"})
+        self.assertEqual((self.root / "a.txt").read_text(), "  x\n    x\n")
+
+    def test_edit_fuzzy_never_changes_unmatched_whitespace_lines(self) -> None:
+        body = "a\n\nb\n"
+        self.tools.run("write", {"path": "a.txt", "content": body})
+        self.tools.run("edit", {"path": "a.txt", "old_string": "a\n\nb", "new_string": "a\n\nc"})
+        self.assertEqual((self.root / "a.txt").read_text(), "a\n\nc\n")
+
     def test_sandbox_blocks_escape(self) -> None:
         outside = Path(self._tmp.name).parent / "escape.txt"
         with self.assertRaises(ToolError):

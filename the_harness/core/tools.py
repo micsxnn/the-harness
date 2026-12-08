@@ -67,6 +67,62 @@ class ToolError(Exception):
     pass
 
 
+def _leading(line: str) -> str:
+    return line[: len(line) - len(line.lstrip())]
+
+
+def _reindented(new_lines: list[str], file_lead: str, model_lead: str) -> list[str]:
+    """Rewrite new lines with the file's indentation, keeping the model's relative one.
+
+    In fuzzy mode the model's idea of the file's indentation was wrong, so the first
+    matched line adopts the file's leading whitespace; every other line keeps whatever
+    extra indentation it had on top of the old_string's first line. Blank lines stay
+    blank, and tabs are left untouched.
+    """
+    if "\t" in file_lead or "\t" in model_lead:
+        return list(new_lines)
+    result = []
+    for line in new_lines:
+        if not line.strip():
+            result.append("")
+            continue
+        lead = _leading(line)
+        if lead.strip(" "):
+            result.append(line)  # not plain spaces; keep as written
+            continue
+        relative = max(0, len(lead) - len(model_lead))
+        result.append(file_lead + " " * relative + line[len(lead) :])
+    return result
+
+
+def _fuzzy_replace(text: str, old_string: str, new_string: str, replace_all: bool) -> str | None:
+    """Replace old_string matching lines without leading/trailing whitespace, or None.
+
+    A model often copies code with slightly wrong indentation or stray trailing
+    spaces; per-line trimming still finds the right spot. Requires exactly one match
+    unless replace_all is set.
+    """
+    file_lines = text.split("\n")
+    old_lines = old_string.split("\n")
+    stripped_old = [line.strip() for line in old_lines]
+    norm = [line.strip() for line in file_lines]
+    window = len(stripped_old)
+    matches = [
+        start
+        for start in range(len(norm) - window + 1)
+        if norm[start : start + window] == stripped_old
+    ]
+    if not matches or (len(matches) > 1 and not replace_all):
+        return None
+    new_lines = new_string.split("\n")
+    model_lead = _leading(old_lines[0])
+    for start in reversed(matches):
+        file_lines[start : start + window] = _reindented(
+            new_lines, _leading(file_lines[start]), model_lead
+        )
+    return "\n".join(file_lines)
+
+
 def _arguments(arguments: str | dict[str, Any] | None) -> dict[str, Any]:
     """Tool arguments as a dict; anything malformed counts as empty."""
     if isinstance(arguments, dict):
@@ -360,21 +416,26 @@ class Tools:
         target = self.workspace.resolve(path)
         if not target.is_file():
             raise ToolError(f"arquivo não encontrado: {path}")
-        text = target.read_text(encoding="utf-8")
-        occurrences = text.count(old_string)
         if not old_string:
             raise ToolError("old_string não pode ser vazio")
-        if occurrences == 0:
-            raise ToolError("old_string não encontrado no arquivo")
-        if occurrences > 1 and not replace_all:
+        text = target.read_text(encoding="utf-8")
+        occurrences = text.count(old_string)
+        if occurrences == 1:
+            updated = text.replace(old_string, new_string, 1)
+        elif occurrences > 1 and replace_all:
+            updated = text.replace(old_string, new_string)
+        elif occurrences > 1:
             raise ToolError(
                 f"old_string aparece {occurrences} vezes; use replace_all ou inclua mais contexto"
             )
-        updated = text.replace(old_string, new_string) if replace_all else text.replace(
-            old_string, new_string, 1
-        )
+        else:
+            # Exact match failed; try again ignoring leading/trailing whitespace per line.
+            fuzzy = _fuzzy_replace(text, old_string, new_string, replace_all)
+            if fuzzy is None:
+                raise ToolError("old_string não encontrado no arquivo")
+            updated = fuzzy
         target.write_text(updated, encoding="utf-8")
-        return f"editado {self.workspace.relative(target)} ({occurrences} ocorrência(s))"
+        return f"editado {self.workspace.relative(target)} ({occurrences or 1} ocorrência(s))"
 
     def _tool_list(self, path: str = ".") -> str:
         target = self.workspace.resolve(path)
