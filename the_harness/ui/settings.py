@@ -13,7 +13,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Pango
 
 from ..config import Config
-from ..core.provider import OpenAICompatibleProvider, ProviderError
+from ..core.provider import ProviderError, make_provider
 from ..version import APP_REPO, APP_VERSION
 from .icons import icon
 from .widgets import app_icon_image, pill
@@ -408,12 +408,13 @@ class SettingsWindow(Gtk.Window):
         self.status_label.set_text("Buscando modelos…")
         base_url = self.url_entry.get_text().strip()
         key = self.key_entry.get_text().strip()
-        thread = threading.Thread(target=self._fetch_worker, args=(base_url, key), daemon=True)
+        kind = str((self.config.provider(self._provider_id) or {}).get("kind") or "")
+        thread = threading.Thread(target=self._fetch_worker, args=(base_url, key, kind), daemon=True)
         thread.start()
 
-    def _fetch_worker(self, base_url: str, key: str) -> None:
+    def _fetch_worker(self, base_url: str, key: str, kind: str = "") -> None:
         try:
-            provider = OpenAICompatibleProvider(base_url, key, "")
+            provider = make_provider({"kind": kind, "base_url": base_url, "api_key": key}, "")
             models = provider.list_models()
             GLib.idle_add(self._models_ready, models, None)
         except ProviderError as exc:

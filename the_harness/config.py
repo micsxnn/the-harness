@@ -42,9 +42,10 @@ PROVIDER_PRESETS: list[dict[str, Any]] = [
     },
     {
         "id": "anthropic",
-        "name": "Anthropic (via OpenRouter)",
-        "base_url": "https://openrouter.ai/api/v1",
-        "models": ["anthropic/claude-sonnet-4.5"],
+        "name": "Anthropic",
+        "kind": "anthropic",
+        "base_url": "https://api.anthropic.com",
+        "models": ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"],
         "api_key": "",
     },
     {
@@ -143,6 +144,16 @@ class Config:
         if merged.get("approval") == "readonly":
             merged["approval"] = "ask"
             merged["plan_mode"] = True
+        # The Anthropic preset used to point at OpenRouter; it now speaks the native API.
+        for entry in merged.get("providers", []):
+            if (
+                isinstance(entry, dict)
+                and entry.get("id") == "anthropic"
+                and "kind" not in entry
+                and "openrouter.ai" in str(entry.get("base_url") or "")
+            ):
+                entry["kind"] = "anthropic"
+                entry["base_url"] = "https://api.anthropic.com"
         if merged.get("approval") not in APPROVAL_MODES:
             merged["approval"] = "ask"
         merged["plan_mode"] = bool(merged.get("plan_mode"))

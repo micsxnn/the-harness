@@ -8,7 +8,7 @@ import threading
 
 from .config import Config
 from .core.agent import Agent, ApprovalGate
-from .core.provider import OpenAICompatibleProvider
+from .core.provider import make_provider
 from .core.sessions import SessionStore, make_title
 from .core.tools import Tools
 from .core.workspace import Workspace
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.flush()
 
     agent = Agent(
-        OpenAICompatibleProvider(base, key, model),
+        make_provider(provider, model, key),
         Tools(workspace),
         emit=emit,
         cancel=threading.Event(),

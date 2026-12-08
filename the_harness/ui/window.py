@@ -17,7 +17,7 @@ from gi.repository import Adw, GLib, Gtk, Pango
 
 from ..config import Config
 from ..core.agent import Agent, ApprovalGate
-from ..core.provider import OpenAICompatibleProvider
+from ..core.provider import make_provider
 from ..core.sessions import SessionStore, make_title
 from ..core.tools import Tools
 from ..core.workspace import Workspace, WorkspaceError
@@ -556,7 +556,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
         allowlist = self._allowlists.setdefault(session["id"], set())
         agent = Agent(
-            OpenAICompatibleProvider(base, key, self.config.active_model),
+            make_provider(provider, self.config.active_model, key),
             Tools(workspace),
             emit=self._queue.put,
             cancel=self._cancel,

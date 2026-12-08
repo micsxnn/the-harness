@@ -38,6 +38,50 @@ class AccessModeConfigTest(unittest.TestCase):
     def test_plan_mode_is_off_by_default(self) -> None:
         self.assertFalse(Config.load(self.path).plan_mode)
 
+    def test_old_anthropic_via_openrouter_preset_becomes_native(self) -> None:
+        self.write(
+            {
+                "providers": [
+                    {
+                        "id": "anthropic",
+                        "name": "Anthropic (via OpenRouter)",
+                        "base_url": "https://openrouter.ai/api/v1",
+                        "models": ["anthropic/claude-sonnet-4.5"],
+                        "api_key": "sk-openrouter",
+                    }
+                ]
+            }
+        )
+        provider = Config.load(self.path).provider("anthropic")
+        assert provider is not None
+        self.assertEqual(provider.get("kind"), "anthropic")
+        self.assertEqual(provider.get("base_url"), "https://api.anthropic.com")
+        self.assertEqual(provider.get("models"), ["anthropic/claude-sonnet-4.5"])
+
+    def test_custom_anthropic_base_url_is_kept(self) -> None:
+        self.write(
+            {
+                "providers": [
+                    {
+                        "id": "anthropic",
+                        "name": "Anthropic (via OpenRouter)",
+                        "base_url": "https://gateway.minha-empresa.com/v1",
+                        "models": [],
+                        "api_key": "x",
+                    }
+                ]
+            }
+        )
+        provider = Config.load(self.path).provider("anthropic")
+        assert provider is not None
+        self.assertEqual(provider.get("base_url"), "https://gateway.minha-empresa.com/v1")
+
+    def test_anthropic_preset_exists_by_default(self) -> None:
+        provider = Config.load(self.path).provider("anthropic")
+        assert provider is not None
+        self.assertEqual(provider.get("kind"), "anthropic")
+        self.assertEqual(provider.get("base_url"), "https://api.anthropic.com")
+
 
 if __name__ == "__main__":
     unittest.main()
