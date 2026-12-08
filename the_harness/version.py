@@ -1,0 +1,5 @@
+APP_NAME = "The Harness"
+APP_ID = "com.micsxnn.TheHarness"
+APP_VERSION = "0.1.0"
+APP_REPO = "https://github.com/micsxnn/the-harness"
+APP_AUTHOR = "Micael San Pedro"

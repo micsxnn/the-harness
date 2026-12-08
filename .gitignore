@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.build/
+.build-venv/
+dist/
+build/
+*.AppImage
+latest-linux.yml

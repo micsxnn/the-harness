@@ -1,0 +1,209 @@
+"""The agent loop: model → tool calls → tool results → model, until it answers."""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any, Callable
+
+from .errors import Cancelled
+from .prompt import system_prompt
+from .provider import ProviderError
+from .tools import DANGEROUS_TOOLS, ToolError, Tools
+
+
+class ApprovalGate:
+    """Hands permission requests to the UI and blocks the worker until answered."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pending: dict[str, list[Any]] = {}
+
+    def create(self, call_id: str) -> None:
+        with self._lock:
+            self._pending[call_id] = [threading.Event(), None]
+
+    def resolve(self, call_id: str, decision: str) -> None:
+        with self._lock:
+            entry = self._pending.get(call_id)
+            if entry is None:
+                return
+            entry[1] = decision
+            entry[0].set()
+
+    def wait(self, call_id: str, cancel: threading.Event) -> str:
+        with self._lock:
+            entry = self._pending.get(call_id)
+        if entry is None:
+            return "deny"
+        while not entry[0].wait(0.1):
+            if cancel.is_set():
+                self.resolve(call_id, "deny")
+        with self._lock:
+            self._pending.pop(call_id, None)
+        return str(entry[1] or "deny")
+
+    def deny_all(self) -> None:
+        with self._lock:
+            for entry in self._pending.values():
+                entry[1] = "deny"
+                entry[0].set()
+
+
+class Agent:
+    def __init__(
+        self,
+        provider,
+        tools: Tools,
+        emit: Callable[[dict[str, Any]], None],
+        cancel: threading.Event,
+        approval_mode: str = "ask",
+        gate: ApprovalGate | None = None,
+        allowlist: set[str] | None = None,
+        max_steps: int = 24,
+    ):
+        self.provider = provider
+        self.tools = tools
+        self.emit = emit
+        self.cancel = cancel
+        self.approval_mode = approval_mode
+        self.gate = gate or ApprovalGate()
+        self.allowlist = allowlist if allowlist is not None else set()
+        self.max_steps = max_steps
+
+    def _check_cancel(self) -> None:
+        if self.cancel.is_set():
+            raise Cancelled()
+
+    def run(self, messages: list[dict[str, Any]]) -> None:
+        """Mutates `messages` in place and emits UI events until the run ends."""
+        self.emit({"type": "run_start"})
+        try:
+            for step in range(self.max_steps):
+                self._check_cancel()
+                self.emit({"type": "assistant_start", "step": step})
+                text_parts: list[str] = []
+                reasoning_parts: list[str] = []
+
+                def on_text(chunk: str) -> None:
+                    text_parts.append(chunk)
+                    self.emit({"type": "assistant_delta", "text": chunk})
+
+                def on_reasoning(chunk: str) -> None:
+                    reasoning_parts.append(chunk)
+                    self.emit({"type": "reasoning_delta", "text": chunk})
+
+                wire = [{"role": "system", "content": system_prompt(str(self.tools.workspace.root), self.provider.model)}]
+                wire.extend(messages)
+                turn = self.provider.stream(
+                    wire,
+                    self.tools.schemas(),
+                    on_text=on_text,
+                    on_reasoning=on_reasoning,
+                    cancel=self.cancel,
+                )
+                self._check_cancel()
+
+                assistant: dict[str, Any] = {"role": "assistant", "content": turn.content}
+                if turn.reasoning:
+                    assistant["reasoning"] = turn.reasoning
+                if turn.tool_calls:
+                    assistant["tool_calls"] = turn.tool_calls
+                messages.append(assistant)
+                if turn.usage:
+                    self.emit({"type": "usage", "usage": turn.usage})
+                self.emit({"type": "assistant_done", "message": assistant})
+
+                if not turn.tool_calls:
+                    self.emit({"type": "run_done", "reason": "complete"})
+                    return
+
+                for call in turn.tool_calls:
+                    self._check_cancel()
+                    call_id = str(call.get("id") or "")
+                    function = call.get("function") or {}
+                    name = str(function.get("name") or "")
+                    arguments = function.get("arguments") or "{}"
+                    self.emit(
+                        {
+                            "type": "tool_start",
+                            "call": {
+                                "id": call_id,
+                                "name": name,
+                                "arguments": arguments,
+                            },
+                        }
+                    )
+
+                    decision = "allow"
+                    if name in DANGEROUS_TOOLS:
+                        if self.approval_mode == "readonly":
+                            decision = "deny"
+                        elif self.approval_mode == "ask" and name not in self.allowlist:
+                            self.gate.create(call_id)
+                            self.emit(
+                                {
+                                    "type": "approval_request",
+                                    "call": {
+                                        "id": call_id,
+                                        "name": name,
+                                        "arguments": arguments,
+                                    },
+                                }
+                            )
+                            decision = self.gate.wait(call_id, self.cancel)
+                            if decision == "always":
+                                self.allowlist.add(name)
+                                decision = "allow"
+                            self.emit(
+                                {
+                                    "type": "approval_resolved",
+                                    "id": call_id,
+                                    "decision": decision,
+                                }
+                            )
+                            self._check_cancel()
+
+                    started = time.monotonic()
+                    if decision == "deny":
+                        output = "Permissão negada pelo usuário. Explique o que precisaria e siga sem executar."
+                        ok = False
+                    else:
+                        try:
+                            output = self.tools.run(name, arguments)
+                            ok = True
+                        except ToolError as exc:
+                            output = f"ERRO: {exc}"
+                            ok = False
+                        except Exception as exc:  # last-resort: never kill the run for a tool bug
+                            output = f"ERRO inesperado na ferramenta: {exc}"
+                            ok = False
+                    elapsed = time.monotonic() - started
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "content": output,
+                        }
+                    )
+                    self.emit(
+                        {
+                            "type": "tool_end",
+                            "id": call_id,
+                            "name": name,
+                            "arguments": arguments,
+                            "ok": ok,
+                            "output": output,
+                            "duration": elapsed,
+                        }
+                    )
+
+            self.emit({"type": "run_done", "reason": "max_steps"})
+        except Cancelled:
+            self.emit({"type": "run_done", "reason": "cancelled"})
+        except ProviderError as exc:
+            self.emit({"type": "error", "message": str(exc)})
+            self.emit({"type": "run_done", "reason": "error"})
+        except Exception as exc:  # defensive: surface any unexpected bug in the UI
+            self.emit({"type": "error", "message": f"erro inesperado: {exc}"})
+            self.emit({"type": "run_done", "reason": "error"})

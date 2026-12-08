@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from the_harness.core.tools import ToolError, Tools
+from the_harness.core.workspace import Workspace
+
+
+class ToolsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.tools = Tools(Workspace(self.root))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_write_read_and_edit(self) -> None:
+        output = self.tools.run("write", {"path": "src/app.txt", "content": "hello world"})
+        self.assertIn("escrito", output)
+        read = self.tools.run("read", {"path": "src/app.txt"})
+        self.assertIn("hello world", read)
+        edit = self.tools.run(
+            "edit",
+            {"path": "src/app.txt", "old_string": "world", "new_string": "harness"},
+        )
+        self.assertIn("editado", edit)
+        self.assertEqual((self.root / "src" / "app.txt").read_text(), "hello harness")
+
+    def test_edit_requires_unique_match(self) -> None:
+        self.tools.run("write", {"path": "a.txt", "content": "x x"})
+        with self.assertRaises(ToolError):
+            self.tools.run("edit", {"path": "a.txt", "old_string": "x", "new_string": "y"})
+        self.tools.run(
+            "edit",
+            {"path": "a.txt", "old_string": "x", "new_string": "y", "replace_all": True},
+        )
+        self.assertEqual((self.root / "a.txt").read_text(), "y y")
+
+    def test_sandbox_blocks_escape(self) -> None:
+        outside = Path(self._tmp.name).parent / "escape.txt"
+        with self.assertRaises(ToolError):
+            self.tools.run("write", {"path": "../escape.txt", "content": "no"})
+        with self.assertRaises(ToolError):
+            self.tools.run("read", {"path": str(outside)})
+
+    def test_list_glob_and_grep(self) -> None:
+        self.tools.run("write", {"path": "src/one.py", "content": "def alpha():\n    return 1\n"})
+        self.tools.run("write", {"path": "src/two.txt", "content": "alpha beta\n"})
+        listing = self.tools.run("list", {"path": "src"})
+        self.assertIn("one.py", listing)
+        globbed = self.tools.run("glob", {"pattern": "**/*.py"})
+        self.assertIn("src/one.py", globbed)
+        grepped = self.tools.run("grep", {"pattern": "alpha"})
+        self.assertIn("src/one.py:1", grepped)
+        self.assertIn("src/two.txt:1", grepped)
+
+    def test_bash_runs_in_workspace(self) -> None:
+        output = self.tools.run("bash", {"command": "pwd"})
+        self.assertIn(str(self.root), output)
+        self.assertIn("exit 0", output)
+
+    def test_bad_json_is_reported(self) -> None:
+        with self.assertRaises(ToolError):
+            self.tools.run("read", "{not json")
+
+    def test_unknown_tool(self) -> None:
+        with self.assertRaises(ToolError):
+            self.tools.run("nope", "{}")
+
+
+if __name__ == "__main__":
+    unittest.main()

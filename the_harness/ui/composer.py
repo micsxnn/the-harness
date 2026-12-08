@@ -1,0 +1,166 @@
+"""The message composer: multiline entry, send/stop and approval mode."""
+
+from __future__ import annotations
+
+from typing import Callable
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gdk, Gtk
+
+from .icons import icon
+
+APPROVAL_LABELS = {
+    "ask": "Aprovar",
+    "auto": "Automático",
+    "readonly": "Só leitura",
+}
+APPROVAL_ORDER = ["ask", "auto", "readonly"]
+
+
+class Composer(Gtk.Box):
+    def __init__(
+        self,
+        on_send: Callable[[str], None],
+        on_stop: Callable[[], None],
+        on_approval_change: Callable[[str], None],
+        approval: str = "ask",
+    ):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._on_send = on_send
+        self._on_stop = on_stop
+        self._on_approval_change = on_approval_change
+        self._running = False
+        self._approval = approval
+
+        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        frame.add_css_class("composer-frame")
+        self.append(frame)
+
+        overlay = Gtk.Overlay()
+        self.textview = Gtk.TextView()
+        self.textview.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.textview.set_accepts_tab(False)
+        self.textview.set_top_margin(3)
+        self.textview.set_bottom_margin(3)
+        self.textview.set_left_margin(2)
+        self.textview.set_right_margin(2)
+        self.textview.set_size_request(-1, 26)
+        overlay.set_child(self.textview)
+
+        self.placeholder = Gtk.Label(
+            label="Pergunte, planeje ou execute…"
+        )
+        self.placeholder.add_css_class("composer-placeholder")
+        self.placeholder.set_halign(Gtk.Align.START)
+        self.placeholder.set_valign(Gtk.Align.START)
+        self.placeholder.set_margin_start(4)
+        self.placeholder.set_margin_top(3)
+        self.placeholder.set_can_target(False)
+        overlay.add_overlay(self.placeholder)
+        frame.append(overlay)
+
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hint = Gtk.Label(label="Enter envia · Shift+Enter quebra linha")
+        hint.add_css_class("composer-hint")
+        hint.set_xalign(0.0)
+        hint.set_hexpand(True)
+        footer.append(hint)
+
+        self.approval_button = Gtk.Button()
+        self.approval_button.add_css_class("pill")
+        self.approval_button.set_tooltip_text("Mudar o modo de aprovação de ferramentas")
+        self._approval_label = Gtk.Label(label="")
+        self.approval_button.set_child(self._approval_label)
+        self.approval_button.connect("clicked", self._cycle_approval)
+        footer.append(self.approval_button)
+        self._sync_approval()
+
+        self.send_button = Gtk.Button()
+        self.send_button.add_css_class("send-button")
+        self.send_button.set_tooltip_text("Enviar (Enter)")
+        self.send_button.connect("clicked", self._on_send_clicked)
+        footer.append(self.send_button)
+
+        frame.append(footer)
+
+        buffer = self.textview.get_buffer()
+        buffer.connect("changed", self._on_changed)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key)
+        self.textview.add_controller(keys)
+        self._sync_send_button()
+
+    # ------------------------------------------------------------- behaviour
+    def text(self) -> str:
+        buffer = self.textview.get_buffer()
+        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+
+    def set_text(self, value: str) -> None:
+        self.textview.get_buffer().set_text(value)
+        self.textview.grab_focus()
+
+    def clear(self) -> None:
+        self.textview.get_buffer().set_text("")
+
+    def focus(self) -> None:
+        self.textview.grab_focus()
+
+    def set_running(self, running: bool) -> None:
+        self._running = running
+        self._sync_send_button()
+        self.textview.set_editable(not running)
+
+    def set_approval(self, mode: str) -> None:
+        self._approval = mode if mode in APPROVAL_LABELS else "ask"
+        self._sync_approval()
+
+    def _sync_approval(self) -> None:
+        self._approval_label.set_text(APPROVAL_LABELS[self._approval])
+
+    def _sync_send_button(self) -> None:
+        if self._running:
+            self.send_button.set_child(icon("square", 12))
+            self.send_button.add_css_class("stop-button")
+            self.send_button.set_tooltip_text("Parar (Esc)")
+        else:
+            self.send_button.set_child(icon("arrow-up", 16))
+            self.send_button.remove_css_class("stop-button")
+            self.send_button.set_tooltip_text("Enviar (Enter)")
+
+    def _cycle_approval(self, _button: Gtk.Button) -> None:
+        index = APPROVAL_ORDER.index(self._approval) if self._approval in APPROVAL_ORDER else 0
+        self.set_approval(APPROVAL_ORDER[(index + 1) % len(APPROVAL_ORDER)])
+        self._on_approval_change(self._approval)
+
+    def _on_send_clicked(self, _button: Gtk.Button) -> None:
+        if self._running:
+            self._on_stop()
+            return
+        self._submit()
+
+    def _submit(self) -> None:
+        value = self.text().strip()
+        if not value:
+            return
+        self._on_send(value)
+        self.clear()
+
+    def _on_changed(self, _buffer: Gtk.TextBuffer) -> None:
+        buffer = self.textview.get_buffer()
+        empty = buffer.get_char_count() == 0
+        self.placeholder.set_visible(empty)
+        lines = max(1, buffer.get_line_count())
+        height = min(148, 26 + (lines - 1) * 21)
+        self.textview.set_size_request(-1, max(26, height))
+
+    def _on_key(self, _controller, keyval, _keycode, state) -> bool:
+        if keyval not in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            return False
+        if state & Gdk.ModifierType.SHIFT_MASK:
+            return False
+        if self._running:
+            return True
+        self._submit()
+        return True

@@ -1,0 +1,443 @@
+"""The agent's tool belt. Plain Python, no GUI dependencies, easy to test."""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+from .workspace import Workspace, WorkspaceError
+
+MAX_OUTPUT = 30_000
+READ_LIMIT = 2_000
+MAX_FILE_BYTES = 2_000_000
+
+SKIP_DIRS = {
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".cache",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".next",
+    "target",
+}
+
+DANGEROUS_TOOLS = {"write", "edit", "bash", "webfetch"}
+
+
+class ToolError(Exception):
+    pass
+
+
+def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
+    if len(text) <= limit:
+        return text
+    head = text[: limit - 800]
+    tail = text[-400:]
+    return (
+        f"{head}\n\n… saída truncada ({len(text):,} caracteres; limite {limit:,}) …\n\n{tail}"
+    )
+
+
+def _is_binary(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            chunk = handle.read(4096)
+    except OSError:
+        return False
+    return b"\x00" in chunk
+
+
+class _HTMLText(HTMLParser):
+    BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "section", "article"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"script", "style", "svg", "noscript"}:
+            self.skip += 1
+        elif tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"script", "style", "svg", "noscript"} and self.skip:
+            self.skip -= 1
+        elif tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.skip:
+            self.parts.append(data)
+
+    def text(self) -> str:
+        value = "".join(self.parts)
+        value = re.sub(r"[ \t\f\v]+", " ", value)
+        value = re.sub(r"\n\s*\n+", "\n\n", value)
+        return value.strip()
+
+
+class Tools:
+    def __init__(self, workspace: Workspace):
+        self.workspace = workspace
+
+    # --------------------------------------------------------------- schemas
+    def schemas(self) -> list[dict[str, Any]]:
+        def fn(name: str, description: str, props: dict[str, Any], required: list[str]):
+            return {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": description,
+                    "parameters": {
+                        "type": "object",
+                        "properties": props,
+                        "required": required,
+                        "additionalProperties": False,
+                    },
+                },
+            }
+
+        return [
+            fn(
+                "read",
+                "Read a UTF-8 text file inside the workspace. Returns numbered lines.",
+                {
+                    "path": {"type": "string", "description": "File path, relative to the workspace."},
+                    "offset": {"type": "integer", "description": "First line (1-based). Default 1."},
+                    "limit": {"type": "integer", "description": "How many lines. Default 2000."},
+                },
+                ["path"],
+            ),
+            fn(
+                "write",
+                "Create or overwrite a text file inside the workspace. Creates parent folders.",
+                {
+                    "path": {"type": "string"},
+                    "content": {"type": "string"},
+                },
+                ["path", "content"],
+            ),
+            fn(
+                "edit",
+                "Replace an exact string in a text file. Fails if old_string is missing or ambiguous.",
+                {
+                    "path": {"type": "string"},
+                    "old_string": {"type": "string"},
+                    "new_string": {"type": "string"},
+                    "replace_all": {"type": "boolean", "description": "Replace every occurrence."},
+                },
+                ["path", "old_string", "new_string"],
+            ),
+            fn(
+                "list",
+                "List a folder inside the workspace (dirs first).",
+                {"path": {"type": "string", "description": "Folder path. Default: workspace root."}},
+                [],
+            ),
+            fn(
+                "glob",
+                "Find files by glob pattern, e.g. '**/*.py'. Paths are relative to the workspace.",
+                {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string", "description": "Base folder. Default: workspace root."},
+                },
+                ["pattern"],
+            ),
+            fn(
+                "grep",
+                "Search file contents with a regular expression. Returns path:line: text.",
+                {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string"},
+                    "glob": {"type": "string", "description": "Only files matching this glob, e.g. '*.py'."},
+                },
+                ["pattern"],
+            ),
+            fn(
+                "bash",
+                "Run a shell command in the workspace root. Use it to build, test and inspect. Output is captured.",
+                {
+                    "command": {"type": "string"},
+                    "timeout": {"type": "integer", "description": "Seconds. Default 120, max 600."},
+                },
+                ["command"],
+            ),
+            fn(
+                "webfetch",
+                "Fetch a URL and return readable text. Use for documentation.",
+                {"url": {"type": "string"}},
+                ["url"],
+            ),
+        ]
+
+    # ------------------------------------------------------------------ run
+    def run(self, name: str, arguments: str | dict[str, Any] | None) -> str:
+        args = self._parse_args(arguments)
+        handler = getattr(self, f"_tool_{name}", None)
+        if handler is None:
+            raise ToolError(f"ferramenta desconhecida: {name}")
+        try:
+            return _truncate(handler(**args))
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from exc
+        except TypeError as exc:
+            raise ToolError(f"argumentos inválidos para {name}: {exc}") from exc
+
+    @staticmethod
+    def _parse_args(arguments: str | dict[str, Any] | None) -> dict[str, Any]:
+        if arguments is None or arguments == "":
+            return {}
+        if isinstance(arguments, dict):
+            return arguments
+        try:
+            value = json.loads(arguments)
+        except json.JSONDecodeError as exc:
+            raise ToolError(f"JSON inválido nos argumentos: {exc}") from exc
+        if not isinstance(value, dict):
+            raise ToolError("os argumentos precisam ser um objeto JSON")
+        return value
+
+    # --------------------------------------------------------------- tools
+    def _tool_read(self, path: str, offset: int = 1, limit: int = READ_LIMIT) -> str:
+        target = self.workspace.resolve(path)
+        if not target.exists() or not target.is_file():
+            raise ToolError(f"arquivo não encontrado: {path}")
+        if _is_binary(target):
+            raise ToolError(f"arquivo binário: {path}")
+        try:
+            text = target.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            raise ToolError(f"não foi possível ler {path}: {exc}") from exc
+        lines = text.splitlines()
+        start = max(1, int(offset)) - 1
+        count = max(1, min(int(limit), READ_LIMIT * 4))
+        chunk = lines[start : start + count]
+        body = "\n".join(f"{start + i + 1:6d}\t{line}" for i, line in enumerate(chunk))
+        if not chunk:
+            return f"(vazio) {path}"
+        header = f"# {path} — linhas {start + 1}–{start + len(chunk)} de {len(lines)}\n"
+        if start + len(chunk) < len(lines):
+            body += f"\n… restam {len(lines) - start - len(chunk)} linhas …"
+        return header + body
+
+    def _tool_write(self, path: str, content: str) -> str:
+        target = self.workspace.resolve(path)
+        if target == self.workspace.root:
+            raise ToolError("não é possível sobrescrever a pasta do workspace")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return f"escrito {self.workspace.relative(target)} ({len(content.encode('utf-8')):,} bytes)"
+
+    def _tool_edit(
+        self,
+        path: str,
+        old_string: str,
+        new_string: str,
+        replace_all: bool = False,
+    ) -> str:
+        target = self.workspace.resolve(path)
+        if not target.is_file():
+            raise ToolError(f"arquivo não encontrado: {path}")
+        text = target.read_text(encoding="utf-8")
+        occurrences = text.count(old_string)
+        if occurrences == 0:
+            raise ToolError("old_string não encontrado no arquivo")
+        if occurrences > 1 and not replace_all:
+            raise ToolError(
+                f"old_string aparece {occurrences} vezes; use replace_all ou inclua mais contexto"
+            )
+        updated = text.replace(old_string, new_string) if replace_all else text.replace(
+            old_string, new_string, 1
+        )
+        target.write_text(updated, encoding="utf-8")
+        return f"editado {self.workspace.relative(target)} ({occurrences} ocorrência(s))"
+
+    def _tool_list(self, path: str = ".") -> str:
+        target = self.workspace.resolve(path)
+        if not target.is_dir():
+            raise ToolError(f"não é uma pasta: {path}")
+        entries = sorted(
+            target.iterdir(), key=lambda item: (not item.is_dir(), item.name.lower())
+        )
+        lines = []
+        for entry in entries[:500]:
+            rel = self.workspace.relative(entry)
+            if entry.is_dir():
+                lines.append(f"dir   {rel}/")
+            else:
+                try:
+                    size = entry.stat().st_size
+                except OSError:
+                    size = 0
+                lines.append(f"file  {rel}  ({size:,} bytes)")
+        extra = "" if len(entries) <= 500 else f"\n… {len(entries) - 500} entradas omitidas"
+        return (f"# {self.workspace.relative(target) or '.'}\n" + "\n".join(lines)) if lines else f"(vazio) {path}{extra}"
+
+    def _tool_glob(self, pattern: str, path: str = ".") -> str:
+        base = self.workspace.resolve(path)
+        if not base.is_dir():
+            raise ToolError(f"não é uma pasta: {path}")
+        try:
+            matches = sorted(
+                base.glob(pattern), key=lambda item: (not item.is_dir(), str(item).lower())
+            )
+        except (ValueError, OSError) as exc:
+            raise ToolError(f"padrão inválido: {exc}") from exc
+        rows = []
+        for match in matches[:300]:
+            if any(part in SKIP_DIRS for part in match.relative_to(base).parts):
+                continue
+            suffix = "/" if match.is_dir() else ""
+            rows.append(self.workspace.relative(match) + suffix)
+        if not rows:
+            return "(nenhum resultado)"
+        extra = "" if len(matches) <= 300 else f"\n… {len(matches) - 300} resultados omitidos"
+        return "\n".join(rows) + extra
+
+    def _tool_grep(self, pattern: str, path: str = ".", glob: str | None = None) -> str:
+        base = self.workspace.resolve(path)
+        try:
+            regex = re.compile(pattern)
+        except re.error as exc:
+            raise ToolError(f"regex inválida: {exc}") from exc
+        results: list[str] = []
+        scanned = 0
+        for root, dirs, files in os.walk(base):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+            for filename in files:
+                if glob and not fnmatch.fnmatch(filename, glob):
+                    continue
+                file_path = Path(root) / filename
+                try:
+                    if file_path.stat().st_size > MAX_FILE_BYTES or _is_binary(file_path):
+                        continue
+                except OSError:
+                    continue
+                scanned += 1
+                if scanned > 5000:
+                    break
+                try:
+                    with file_path.open("r", encoding="utf-8", errors="replace") as handle:
+                        for number, line in enumerate(handle, 1):
+                            if regex.search(line):
+                                rel = self.workspace.relative(file_path)
+                                results.append(f"{rel}:{number}: {line.rstrip()[:400]}")
+                                if len(results) >= 200:
+                                    break
+                except OSError:
+                    continue
+                if len(results) >= 200:
+                    break
+            if len(results) >= 200 or scanned > 5000:
+                break
+        if not results:
+            return "(nenhum resultado)"
+        note = "\n… limite de 200 resultados atingido" if len(results) >= 200 else ""
+        return "\n".join(results) + note
+
+    def _tool_bash(self, command: str, timeout: int = 120) -> str:
+        seconds = max(1, min(int(timeout or 120), 600))
+        env = dict(os.environ)
+        env.update({"TERM": "dumb", "NO_COLOR": "1", "CLICOLOR": "0", "PAGER": "cat"})
+        started = time.monotonic()
+        try:
+            completed = subprocess.run(
+                command,
+                shell=True,
+                cwd=str(self.workspace.root),
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=seconds,
+                env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            partial = (exc.stdout or "") + (exc.stderr or "")
+            return f"$ {command}\n(timeout de {seconds}s)\n{_truncate(partial, 10_000)}"
+        elapsed = time.monotonic() - started
+        output = completed.stdout
+        if completed.stderr:
+            output += ("\n" if output else "") + completed.stderr
+        output = output.rstrip() or "(sem saída)"
+        return f"$ {command}\nexit {completed.returncode} · {elapsed:.1f}s\n{_truncate(output)}"
+
+    def _tool_webfetch(self, url: str) -> str:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in {"http", "https"}:
+            raise ToolError("apenas URLs http/https são permitidas")
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "TheHarness/0.1 (+https://github.com/micsxnn/the-harness)"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                content_type = response.headers.get("content-type", "")
+                raw = response.read(2_500_000)
+        except urllib.error.HTTPError as exc:
+            raise ToolError(f"HTTP {exc.code} ao buscar {url}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ToolError(f"falha ao buscar {url}: {exc}") from exc
+        charset = "utf-8"
+        match = re.search(r"charset=([\w-]+)", content_type, re.I)
+        if match:
+            charset = match.group(1)
+        text = raw.decode(charset, errors="replace")
+        if "html" in content_type or text.lstrip().startswith("<"):
+            parser = _HTMLText()
+            parser.feed(text)
+            text = parser.text()
+        header = f"# {url}\n"
+        return header + _truncate(text, 40_000)
+
+
+def tool_summary(name: str, arguments: str | dict[str, Any] | None) -> str:
+    """A short human summary for the UI."""
+    try:
+        args = Tools._parse_args(arguments)
+    except ToolError:
+        return str(arguments or "")[:160]
+    if name == "bash":
+        return str(args.get("command", ""))[:200]
+    if name in {"read", "write", "edit", "list"}:
+        return str(args.get("path", "."))
+    if name == "glob":
+        return str(args.get("pattern", ""))
+    if name == "grep":
+        pattern = str(args.get("pattern", ""))
+        where = args.get("glob") or args.get("path") or "."
+        return f"{pattern}  ·  {where}"
+    if name == "webfetch":
+        return str(args.get("url", ""))
+    return ", ".join(f"{key}={value}" for key, value in args.items())[:160]
+
+
+def tool_icon(name: str) -> str:
+    return {
+        "read": "th-file-text-symbolic",
+        "write": "th-file-plus-symbolic",
+        "edit": "th-file-pen-symbolic",
+        "list": "th-folder-symbolic",
+        "glob": "th-search-symbolic",
+        "grep": "th-search-symbolic",
+        "bash": "th-terminal-symbolic",
+        "webfetch": "th-globe-symbolic",
+    }.get(name, "th-command-symbolic")
