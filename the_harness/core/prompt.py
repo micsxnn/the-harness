@@ -2,10 +2,36 @@ from __future__ import annotations
 
 import platform
 from datetime import datetime
+from pathlib import Path
+
+# Project instruction files, in priority order. The first one found is used.
+INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+MAX_INSTRUCTION_CHARS = 8_000
+
+
+def project_instructions(root: str | Path) -> str:
+    """Conventions the user wrote for this project, to be shown to the model every run."""
+    base = Path(root)
+    for name in INSTRUCTION_FILES:
+        path = base / name
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            continue
+        if len(text) > MAX_INSTRUCTION_CHARS:
+            text = text[:MAX_INSTRUCTION_CHARS].rstrip() + f"\n… instruções truncadas ({name}) …"
+        return text
+    return ""
 
 
 def system_prompt(workspace: str, model: str) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
+    instructions = project_instructions(workspace)
+    extra = ""
+    if instructions:
+        extra = f"\n\nInstruções do projeto (definidas pelo usuário; siga-as):\n{instructions}\n"
     return f"""You are The Harness, a precise and helpful coding agent running on the user's computer.
 
 Workspace: {workspace}
@@ -24,4 +50,4 @@ Guidelines:
 - Use Markdown for code, paths and lists. Keep explanations short.
 - The app enforces permissions for write/edit/bash/webfetch; if a tool is denied, explain what you would need and continue.
 - Do not run destructive commands (rm -rf on important paths, git reset --hard, etc.) unless explicitly asked.
-"""
+{extra}"""
