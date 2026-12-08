@@ -7,11 +7,11 @@ import time
 from collections import deque
 from typing import Any, Callable
 
-from .context import DEFAULT_CONTEXT_BUDGET, compact_wire
+from .context import DEFAULT_CONTEXT_BUDGET, MIN_CONTEXT_BUDGET, compact_wire
 from .errors import Cancelled
 from .prompt import system_prompt
-from .provider import ProviderError
-from .tools import DANGEROUS_TOOLS, ToolError, Tools
+from .provider import ContextLimitError, ProviderError, Turn
+from .tools import DANGEROUS_TOOLS, ToolError, Tools, blocked_reason, permission_key
 
 # After this many identical tool calls in a row, the agent stops running them.
 REPEAT_LIMIT = 3
@@ -24,6 +24,7 @@ CANCEL_MESSAGE = "Execução cancelada pelo usuário antes desta ferramenta term
 # "ask" pergunta antes de ferramentas que alteram o computador; "auto" e "full" não perguntam.
 # "full" também libera caminhos fora do workspace (ver Workspace.confined).
 APPROVAL_MODES = ("ask", "auto", "full")
+BLOCKED_MESSAGE = "Comando bloqueado pelo harness ({reason}). Ele não foi executado; escolha outro caminho."
 PLAN_MESSAGE = (
     "Modo plano ativo: ferramentas que alteram o computador (write, edit, bash, webfetch) "
     "estão desligadas. Investigue com read, list, glob e grep e apresente um plano ao usuário."
@@ -98,6 +99,39 @@ class Agent:
         if self.cancel.is_set():
             raise Cancelled()
 
+    def _request(self, messages: list[dict[str, Any]], on_text, on_reasoning) -> Turn:
+        """Send the compacted history. If the provider refuses it for size, retry with a smaller budget."""
+        budget = self.context_budget
+        while True:
+            history, pruned = compact_wire(messages, budget)
+            if pruned:
+                self.emit({"type": "context_compacted", "pruned": pruned})
+            wire = [
+                {
+                    "role": "system",
+                    "content": system_prompt(
+                        str(self.tools.workspace.root),
+                        self.provider.model,
+                        plan=self.plan_mode,
+                        confined=self.tools.workspace.confined,
+                    ),
+                }
+            ]
+            wire.extend(history)
+            try:
+                return self.provider.stream(
+                    wire,
+                    self.tools.schemas(),
+                    on_text=on_text,
+                    on_reasoning=on_reasoning,
+                    cancel=self.cancel,
+                )
+            except ContextLimitError:
+                if budget <= MIN_CONTEXT_BUDGET:
+                    raise
+                budget = max(MIN_CONTEXT_BUDGET, budget // 2)
+                self.emit({"type": "context_retry", "budget": budget})
+
     def run(self, messages: list[dict[str, Any]]) -> None:
         """Mutates `messages` in place and emits UI events until the run ends."""
         self.emit({"type": "run_start"})
@@ -119,28 +153,7 @@ class Agent:
                     reasoning_parts.append(chunk)
                     self.emit({"type": "reasoning_delta", "text": chunk})
 
-                history, pruned = compact_wire(messages, self.context_budget)
-                if pruned:
-                    self.emit({"type": "context_compacted", "pruned": pruned})
-                wire = [
-                    {
-                        "role": "system",
-                        "content": system_prompt(
-                            str(self.tools.workspace.root),
-                            self.provider.model,
-                            plan=self.plan_mode,
-                            confined=self.tools.workspace.confined,
-                        ),
-                    }
-                ]
-                wire.extend(history)
-                turn = self.provider.stream(
-                    wire,
-                    self.tools.schemas(),
-                    on_text=on_text,
-                    on_reasoning=on_reasoning,
-                    cancel=self.cancel,
-                )
+                turn = self._request(messages, on_text, on_reasoning)
                 self._check_cancel()
 
                 assistant: dict[str, Any] = {"role": "assistant", "content": turn.content}
@@ -182,16 +195,21 @@ class Agent:
                     recent_calls.append(call_key)
 
                     decision = "allow"
+                    blocked = blocked_reason(name, arguments)
+                    key = permission_key(name, arguments)
                     if looping:
                         decision = "loop"
+                    elif blocked:
+                        decision = "blocked"
                     elif name in DANGEROUS_TOOLS:
                         if self.plan_mode:
                             decision = "plan"
-                        elif self.approval_mode == "ask" and name not in self.allowlist:
+                        elif self.approval_mode == "ask" and (key is None or key not in self.allowlist):
                             self.gate.create(call_id)
                             self.emit(
                                 {
                                     "type": "approval_request",
+                                    "remember": key is not None,
                                     "call": {
                                         "id": call_id,
                                         "name": name,
@@ -201,7 +219,8 @@ class Agent:
                             )
                             decision = self.gate.wait(call_id, self.cancel)
                             if decision == "always":
-                                self.allowlist.add(name)
+                                if key is not None:
+                                    self.allowlist.add(key)
                                 decision = "allow"
                             self.emit(
                                 {
@@ -215,6 +234,9 @@ class Agent:
                     started = time.monotonic()
                     if decision == "loop":
                         output = LOOP_MESSAGE.format(n=REPEAT_LIMIT)
+                        ok = False
+                    elif decision == "blocked":
+                        output = BLOCKED_MESSAGE.format(reason=blocked)
                         ok = False
                     elif decision == "plan":
                         output = PLAN_MESSAGE

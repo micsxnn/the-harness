@@ -17,6 +17,23 @@ class ProviderError(Exception):
     pass
 
 
+class ContextLimitError(ProviderError):
+    """The provider refused the request because it is too large for its context window."""
+
+
+# Phrases providers use when a request is too long; matched case-insensitively.
+CONTEXT_LIMIT_MARKERS = (
+    "context length",
+    "context_length",
+    "context window",
+    "maximum context",
+    "too many tokens",
+    "prompt is too long",
+    "request too large",
+    "reduce the length",
+)
+
+
 # Statuses that usually mean "try again later": rate limits and provider overload.
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 MAX_RETRY_WAIT = 30.0
@@ -224,7 +241,10 @@ class OpenAICompatibleProvider:
         except Cancelled:
             raise
         except urllib.error.HTTPError as exc:
-            raise ProviderError(self._http_error(exc)) from exc
+            message = self._http_error(exc)
+            if exc.code in (400, 413) and any(m in message.lower() for m in CONTEXT_LIMIT_MARKERS):
+                raise ContextLimitError(message) from exc
+            raise ProviderError(message) from exc
         except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
             detail = getattr(exc, "reason", None) or exc
             raise ProviderError(f"falha de conexão com o provedor: {detail}") from exc

@@ -6,6 +6,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import threading
@@ -43,9 +44,83 @@ SKIP_DIRS = {
 
 DANGEROUS_TOOLS = {"write", "edit", "bash", "webfetch"}
 
+# Commands refused even in "full" mode: they wipe the disk, the home or the machine.
+_ROOT_TARGETS = {"/", "/*", "~", "~/", "~/*", "$HOME", "$HOME/*", "${HOME}", "${HOME}/*"}
+_RM_RE = re.compile(r"\brm\s+([^;&|()`\n]*)")
+_DISK_RE = re.compile(r"\bof=/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)|>\s*/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)")
+_COMMAND_START = r"(?:^|[;&|(`\n]|\$\()\s*(?:sudo\s+)?"
+_MKFS_RE = re.compile(_COMMAND_START + r"mkfs(?:\.\w+)?\b")
+_POWER_RE = re.compile(_COMMAND_START + r"(?:shutdown|reboot|poweroff|halt)\b")
+FORK_BOMB = ":(){:|:&};:"
+
+# Programs that run other programs: remembering one would approve whatever it runs.
+WRAPPER_PROGRAMS = {
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "exec", "env", "sudo", "su", "doas",
+    "xargs", "nohup", "time", "timeout", "nice", "watch", "ssh", "python", "python3", "node",
+    "perl", "ruby", "php",
+}
+_COMPOUND_RE = re.compile(r"[;&|`<>\n(){}]")
+_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
+
 
 class ToolError(Exception):
     pass
+
+
+def _arguments(arguments: str | dict[str, Any] | None) -> dict[str, Any]:
+    """Tool arguments as a dict; anything malformed counts as empty."""
+    if isinstance(arguments, dict):
+        return arguments
+    try:
+        value = json.loads(arguments or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def blocked_reason(name: str, arguments: str | dict[str, Any] | None) -> str | None:
+    """Why a command must never run, or None. Only `bash` is checked."""
+    if name != "bash":
+        return None
+    command = str(_arguments(arguments).get("command") or "")
+    for match in _RM_RE.finditer(command):
+        tokens = [token.strip("'\"") for token in match.group(1).split()]
+        recursive = any(re.match(r"-[a-zA-Z]*[rR]", token) or token == "--recursive" for token in tokens)
+        if recursive and any(token in _ROOT_TARGETS for token in tokens):
+            return "remoção recursiva da raiz ou da pasta pessoal"
+    if _MKFS_RE.search(command):
+        return "formatação de disco (mkfs)"
+    if _DISK_RE.search(command):
+        return "escrita direta em dispositivo de disco"
+    if FORK_BOMB in re.sub(r"\s+", "", command):
+        return "fork bomb"
+    if _POWER_RE.search(command):
+        return "desligar ou reiniciar o computador"
+    return None
+
+
+def permission_key(name: str, arguments: str | dict[str, Any] | None) -> str | None:
+    """What an "always allow" answer remembers: the tool, or the program of a simple `bash` command.
+
+    Returns None for commands that chain, redirect, substitute or run a wrapper program, since
+    remembering them would approve more than the user saw.
+    """
+    if name != "bash":
+        return name
+    command = str(_arguments(arguments).get("command") or "")
+    simple = re.sub(r"\d*>&\d+", "", command)  # "2>&1" is not a redirect to a file
+    if _COMPOUND_RE.search(simple) or "$(" in simple or "${" in simple:
+        return None
+    try:
+        tokens = shlex.split(simple)
+    except ValueError:
+        return None
+    if not tokens or _ASSIGNMENT_RE.match(tokens[0]):
+        return None
+    program = os.path.basename(tokens[0])
+    if program in WRAPPER_PROGRAMS:
+        return None
+    return f"bash:{program}"
 
 
 def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
@@ -219,6 +294,9 @@ class Tools:
         handler = getattr(self, f"_tool_{name}", None)
         if handler is None:
             raise ToolError(f"ferramenta desconhecida: {name}")
+        reason = blocked_reason(name, args)
+        if reason:
+            raise ToolError(f"comando bloqueado pelo harness: {reason}")
         extra = {"cancel": cancel} if name == "bash" else {}
         try:
             return _truncate(handler(**args, **extra))

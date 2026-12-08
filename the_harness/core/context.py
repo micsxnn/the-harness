@@ -13,6 +13,8 @@ from typing import Any
 CHARS_PER_TOKEN = 4
 # Default budget for the whole request, in estimated tokens.
 DEFAULT_CONTEXT_BUDGET = 60_000
+# A retry after a context refusal never shrinks the budget below this.
+MIN_CONTEXT_BUDGET = 2_000
 # The last N tool outputs are never pruned.
 KEEP_RECENT_TOOLS = 2
 # How much of a pruned output is kept: start and end, in characters.

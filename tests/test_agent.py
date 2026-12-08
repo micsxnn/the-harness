@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from the_harness.core.agent import Agent, ApprovalGate
-from the_harness.core.provider import Turn
+from the_harness.core.provider import ContextLimitError, Turn
 from the_harness.core.tools import Tools
 from the_harness.core.workspace import Workspace
 
@@ -26,6 +26,22 @@ class FakeProvider:
         if on_text and turn.content:
             on_text(turn.content)
         return turn
+
+
+class OverflowProvider(FakeProvider):
+    """Refuses requests larger than `limit_chars`, like a provider with a small context window."""
+
+    def __init__(self, limit_chars: int):
+        super().__init__([Turn(content="pronto")])
+        self.limit_chars = limit_chars
+        self.sizes: list[int] = []
+
+    def stream(self, messages, tools, on_text=None, on_reasoning=None, cancel=None):
+        size = sum(len(str(m.get("content") or "")) for m in messages)
+        self.sizes.append(size)
+        if size > self.limit_chars:
+            raise ContextLimitError("contexto excedido")
+        return super().stream(messages, tools, on_text, on_reasoning, cancel)
 
 
 def tool_turn(name: str, arguments: dict[str, Any], call_id: str = "call-1") -> Turn:
@@ -68,6 +84,113 @@ class AgentTest(unittest.TestCase):
         messages = [{"role": "user", "content": "faça"}]
         agent.run(messages)
         return messages
+
+    def run_with_answers(self, turns, answer, allowlist=None, mode="ask"):
+        """Runs the agent answering each approval request with `answer(command) -> decision`."""
+        gate = ApprovalGate()
+
+        def emit(event: dict[str, Any]) -> None:
+            self.events.append(event)
+            if event.get("type") == "approval_request":
+                arguments = json.loads(event["call"]["arguments"] or "{}")
+                gate.resolve(event["call"]["id"], answer(arguments.get("command", "")))
+
+        agent = Agent(
+            FakeProvider(turns),
+            self.tools,
+            emit=emit,
+            cancel=threading.Event(),
+            approval_mode=mode,
+            gate=gate,
+            allowlist=allowlist,
+            max_steps=6,
+        )
+        messages = [{"role": "user", "content": "faça"}]
+        agent.run(messages)
+        return messages
+
+    def approval_commands(self) -> list[str]:
+        return [
+            json.loads(event["call"]["arguments"]).get("command", "")
+            for event in self.events
+            if event.get("type") == "approval_request"
+        ]
+
+    def test_always_for_bash_trusts_only_that_program(self) -> None:
+        turns = [
+            tool_turn("bash", {"command": "echo a"}, "c1"),
+            tool_turn("bash", {"command": "echo b"}, "c2"),
+            tool_turn("bash", {"command": "rm -f nada"}, "c3"),
+            Turn(content="pronto"),
+        ]
+        allowlist: set[str] = set()
+        self.run_with_answers(turns, lambda command: "always" if command.startswith("echo") else "deny", allowlist)
+        self.assertEqual(allowlist, {"bash:echo"})
+        self.assertEqual(self.approval_commands(), ["echo a", "rm -f nada"])
+
+    def test_chained_command_is_never_remembered(self) -> None:
+        turns = [
+            tool_turn("bash", {"command": "echo a && echo b"}, "c1"),
+            tool_turn("bash", {"command": "echo a && echo b"}, "c2"),
+            Turn(content="pronto"),
+        ]
+        allowlist: set[str] = set()
+        self.run_with_answers(turns, lambda _command: "always", allowlist)
+        self.assertEqual(allowlist, set())
+        self.assertEqual(len(self.approval_commands()), 2)
+
+    def test_blocked_command_is_refused_even_in_full_access(self) -> None:
+        messages = self.run_agent(
+            [tool_turn("bash", {"command": "rm -rf /"}), Turn(content="pronto")], mode="full"
+        )
+        result = next(m for m in messages if m["role"] == "tool")
+        self.assertIn("bloqueado", result["content"])
+        ends = [e for e in self.events if e.get("type") == "tool_end"]
+        self.assertFalse(ends[0]["ok"])
+        self.assertFalse([e for e in self.events if e.get("type") == "approval_request"])
+
+    def test_context_overflow_retries_with_smaller_budget(self) -> None:
+        provider = OverflowProvider(limit_chars=16_000)
+        messages = self.history_with_big_tool_outputs()
+        agent = self.agent_for(provider)
+        agent.run(messages)
+        self.assertEqual(self.done_reason(), "complete")
+        self.assertGreater(len(provider.sizes), 2)  # refused at least once, then accepted
+        self.assertLess(provider.sizes[-1], provider.sizes[0])
+        self.assertTrue([e for e in self.events if e.get("type") == "context_retry"])
+
+    def test_context_overflow_gives_up_at_minimum_budget(self) -> None:
+        provider = OverflowProvider(limit_chars=10)
+        agent = self.agent_for(provider)
+        agent.run(self.history_with_big_tool_outputs())
+        self.assertEqual(self.done_reason(), "error")
+        self.assertTrue([e for e in self.events if e.get("type") == "error"])
+
+    def history_with_big_tool_outputs(self) -> list[dict[str, Any]]:
+        calls = [
+            {"id": f"r{i}", "type": "function", "function": {"name": "read", "arguments": "{}"}}
+            for i in range(3)
+        ]
+        messages: list[dict[str, Any]] = [
+            {"role": "user", "content": "leia"},
+            {"role": "assistant", "content": "", "tool_calls": calls},
+        ]
+        for call in calls:
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": "x" * 6000})
+        return messages
+
+    def agent_for(self, provider) -> Agent:
+        return Agent(
+            provider,
+            self.tools,
+            emit=self.events.append,
+            cancel=threading.Event(),
+            approval_mode="auto",
+            max_steps=6,
+        )
+
+    def done_reason(self) -> str:
+        return next(e["reason"] for e in reversed(self.events) if e.get("type") == "run_done")
 
     def test_tool_loop_writes_file(self) -> None:
         messages = self.run_agent(

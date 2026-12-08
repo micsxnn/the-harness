@@ -612,7 +612,11 @@ class HarnessWindow(Gtk.ApplicationWindow):
         elif kind == "approval_request":
             call = event.get("call") or {}
             call_id = str(call.get("id") or "")
-            self.chat.approval_request(call, lambda decision, cid=call_id: self._gate.resolve(cid, decision))
+            self.chat.approval_request(
+                call,
+                lambda decision, cid=call_id: self._gate.resolve(cid, decision),
+                remember=bool(event.get("remember", True)),
+            )
         elif kind == "error":
             self.chat.error(str(event.get("message") or "Erro inesperado"))
         elif kind == "run_done":

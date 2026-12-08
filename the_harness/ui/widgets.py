@@ -215,7 +215,7 @@ class ToolCard(Gtk.Box):
 
 
 class ApprovalCard(Gtk.Box):
-    def __init__(self, name: str, arguments, on_decision: Callable[[str], None]):
+    def __init__(self, name: str, arguments, on_decision: Callable[[str], None], remember: bool = True):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.add_css_class("approval-card")
         self._on_decision = on_decision
@@ -252,6 +252,9 @@ class ApprovalCard(Gtk.Box):
         always = Gtk.Button(label="Sempre permitir")
         always.add_css_class("secondary-button")
         always.connect("clicked", lambda _b: self._choose("always"))
+        if not remember:
+            always.set_sensitive(False)
+            always.set_tooltip_text("Comandos encadeados ou com redirecionamento não podem ser lembrados")
         allow = Gtk.Button(label="Permitir")
         allow.add_css_class("primary-button")
         allow.connect("clicked", lambda _b: self._choose("allow"))

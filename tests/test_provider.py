@@ -5,13 +5,14 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from the_harness.core.provider import OpenAICompatibleProvider, ProviderError
+from the_harness.core.provider import ContextLimitError, OpenAICompatibleProvider, ProviderError
 
 
 class Handler(BaseHTTPRequestHandler):
     models = ["model-b", "model-a"]
     fail_auth = False
     transient: list[int] = []  # statuses to answer, in order, before streaming
+    context_limit = False
 
     def log_message(self, *_args) -> None:
         return
@@ -35,6 +36,14 @@ class Handler(BaseHTTPRequestHandler):
             status = self.transient.pop(0)
             body = b'{"error":{"message":"busy"}}'
             self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.context_limit:
+            body = b'{"error":{"message":"This model\'s maximum context length is 8192 tokens."}}'
+            self.send_response(400)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -107,6 +116,7 @@ class ProviderTest(unittest.TestCase):
     def setUp(self) -> None:
         Handler.fail_auth = False
         Handler.transient = []
+        Handler.context_limit = False
 
     def test_transient_errors_are_retried(self) -> None:
         Handler.transient = [503, 429]
@@ -138,6 +148,12 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(turn.finish_reason, "tool_calls")
         self.assertEqual(turn.usage["completion_tokens"], 2)
         self.assertEqual(self.server.last_payload["model"], "test-model")  # type: ignore[attr-defined]
+
+    def test_context_limit_has_its_own_error(self) -> None:
+        Handler.context_limit = True
+        provider = OpenAICompatibleProvider(self.base, "key", "test-model", retry_delay=0)
+        with self.assertRaises(ContextLimitError):
+            provider.stream([{"role": "user", "content": "oi"}])
 
     def test_http_error_has_hint(self) -> None:
         Handler.fail_auth = True

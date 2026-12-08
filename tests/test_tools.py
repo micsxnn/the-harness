@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from the_harness.core.errors import Cancelled
-from the_harness.core.tools import ToolError, Tools
+from the_harness.core.tools import ToolError, Tools, blocked_reason, permission_key
 from the_harness.core.workspace import Workspace
 
 
@@ -119,6 +119,37 @@ class ToolsTest(unittest.TestCase):
     def test_unknown_tool(self) -> None:
         with self.assertRaises(ToolError):
             self.tools.run("nope", "{}")
+
+    def test_blocked_commands_are_refused(self) -> None:
+        for command in [
+            "rm -rf /",
+            "rm -fr ~",
+            "rm -rf /*",
+            "ls && rm -rf $HOME",
+            "mkfs.ext4 /dev/sda1",
+            "dd if=/dev/zero of=/dev/sda bs=1M",
+            "echo x > /dev/sda",
+            ":(){ :|:& };:",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNotNone(blocked_reason("bash", {"command": command}))
+                with self.assertRaises(ToolError):
+                    self.tools.run("bash", {"command": command})
+
+    def test_ordinary_commands_are_not_blocked(self) -> None:
+        for command in ["rm -rf build", "git status 2>&1", "pytest -q", "dd if=a.img of=b.img"]:
+            with self.subTest(command=command):
+                self.assertIsNone(blocked_reason("bash", {"command": command}))
+
+    def test_permission_key_is_the_program_for_simple_commands(self) -> None:
+        self.assertEqual(permission_key("bash", {"command": "git status 2>&1"}), "bash:git")
+        self.assertEqual(permission_key("bash", '{"command": "pytest -q"}'), "bash:pytest")
+        self.assertEqual(permission_key("read", {"path": "a.txt"}), "read")
+
+    def test_permission_key_is_none_for_chained_or_assigned_commands(self) -> None:
+        for command in ["ls && rm x", "ls; rm x", "cat a | sh", "echo $(id)", "echo `id`", "FOO=1 make", ""]:
+            with self.subTest(command=command):
+                self.assertIsNone(permission_key("bash", {"command": command}))
 
 
 if __name__ == "__main__":

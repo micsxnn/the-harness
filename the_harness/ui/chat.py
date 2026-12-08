@@ -262,11 +262,12 @@ class ChatView(Gtk.Box):
             )
         self.scroll_bottom()
 
-    def approval_request(self, call: dict[str, Any], resolve: Callable[[str], None]) -> None:
+    def approval_request(self, call: dict[str, Any], resolve: Callable[[str], None], remember: bool = True) -> None:
         card = ApprovalCard(
             str(call.get("name") or ""),
             call.get("arguments") or "{}",
             resolve,
+            remember=remember,
         )
         self.column.append(card)
         self.scroll_bottom()
