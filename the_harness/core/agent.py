@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 from typing import Any, Callable
 
 from .errors import Cancelled
 from .prompt import system_prompt
 from .provider import ProviderError
 from .tools import DANGEROUS_TOOLS, ToolError, Tools
+
+# After this many identical tool calls in a row, the agent stops running them.
+REPEAT_LIMIT = 3
+LOOP_MESSAGE = (
+    "Esta mesma chamada de ferramenta já foi repetida {n} vezes seguidas com os mesmos "
+    "argumentos e não será executada de novo. Mude a abordagem: revise o resultado anterior, "
+    "tente outro comando ou explique o bloqueio ao usuário."
+)
 
 
 class ApprovalGate:
@@ -78,6 +87,7 @@ class Agent:
     def run(self, messages: list[dict[str, Any]]) -> None:
         """Mutates `messages` in place and emits UI events until the run ends."""
         self.emit({"type": "run_start"})
+        recent_calls: deque[tuple[str, str]] = deque(maxlen=REPEAT_LIMIT)
         try:
             for step in range(self.max_steps):
                 self._check_cancel()
@@ -135,8 +145,16 @@ class Agent:
                         }
                     )
 
+                    call_key = (name, str(arguments))
+                    looping = len(recent_calls) == REPEAT_LIMIT and all(
+                        key == call_key for key in recent_calls
+                    )
+                    recent_calls.append(call_key)
+
                     decision = "allow"
-                    if name in DANGEROUS_TOOLS:
+                    if looping:
+                        decision = "loop"
+                    elif name in DANGEROUS_TOOLS:
                         if self.approval_mode == "readonly":
                             decision = "deny"
                         elif self.approval_mode == "ask" and name not in self.allowlist:
@@ -165,16 +183,21 @@ class Agent:
                             self._check_cancel()
 
                     started = time.monotonic()
-                    if decision == "deny":
+                    if decision == "loop":
+                        output = LOOP_MESSAGE.format(n=REPEAT_LIMIT)
+                        ok = False
+                    elif decision == "deny":
                         output = "Permissão negada pelo usuário. Explique o que precisaria e siga sem executar."
                         ok = False
                     else:
                         try:
-                            output = self.tools.run(name, arguments)
+                            output = self.tools.run(name, arguments, cancel=self.cancel)
                             ok = True
                         except ToolError as exc:
                             output = f"ERRO: {exc}"
                             ok = False
+                        except Cancelled:
+                            raise
                         except Exception as exc:  # last-resort: never kill the run for a tool bug
                             output = f"ERRO inesperado na ferramenta: {exc}"
                             ok = False

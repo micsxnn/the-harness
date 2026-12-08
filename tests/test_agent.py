@@ -121,6 +121,27 @@ class AgentTest(unittest.TestCase):
         self.assertTrue((self.root / "x.txt").exists())
         self.assertTrue(any(e["type"] == "approval_request" for e in self.events))
 
+    def test_identical_repeated_calls_are_blocked(self) -> None:
+        turns = [tool_turn("list", {"path": "."}, call_id=f"c{i}") for i in range(5)]
+        messages = self.run_agent(turns, mode="auto")
+        tool_messages = [m["content"] for m in messages if m["role"] == "tool"]
+        self.assertFalse(tool_messages[2].startswith("ERRO"))
+        self.assertIn("repetida", tool_messages[3])
+
+    def test_cancel_stops_running_bash(self) -> None:
+        cancel = threading.Event()
+        threading.Timer(0.5, cancel.set).start()
+        agent = Agent(
+            FakeProvider([tool_turn("bash", {"command": "sleep 60"}), Turn(content="fim")]),
+            self.tools,
+            emit=self.events.append,
+            cancel=cancel,
+            approval_mode="auto",
+        )
+        agent.run([{"role": "user", "content": "faça"}])
+        self.assertIn({"type": "run_done", "reason": "cancelled"}, self.events)
+        self.assertFalse(any(e["type"] == "tool_end" for e in self.events))
+
     def test_max_steps_stops(self) -> None:
         turns = [tool_turn("list", {"path": "."}, call_id=f"c{i}") for i in range(6)]
         self.run_agent(turns, mode="auto")
