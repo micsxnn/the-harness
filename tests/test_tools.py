@@ -1,12 +1,25 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
+from the_harness.core.errors import Cancelled
 from the_harness.core.tools import ToolError, Tools
 from the_harness.core.workspace import Workspace
+
+
+def _alive(pid: int) -> bool:
+    """True while the process runs; a zombie (already dead) counts as not alive."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    return state != "Z"
 
 
 class ToolsTest(unittest.TestCase):
@@ -40,6 +53,15 @@ class ToolsTest(unittest.TestCase):
         )
         self.assertEqual((self.root / "a.txt").read_text(), "y y")
 
+    def test_edit_rejects_empty_old_string(self) -> None:
+        self.tools.run("write", {"path": "a.txt", "content": "abc\n"})
+        with self.assertRaises(ToolError):
+            self.tools.run(
+                "edit",
+                {"path": "a.txt", "old_string": "", "new_string": "-", "replace_all": True},
+            )
+        self.assertEqual((self.root / "a.txt").read_text(), "abc\n")
+
     def test_sandbox_blocks_escape(self) -> None:
         outside = Path(self._tmp.name).parent / "escape.txt"
         with self.assertRaises(ToolError):
@@ -62,6 +84,26 @@ class ToolsTest(unittest.TestCase):
         output = self.tools.run("bash", {"command": "pwd"})
         self.assertIn(str(self.root), output)
         self.assertIn("exit 0", output)
+
+    def test_bash_timeout_kills_children(self) -> None:
+        output = self.tools.run(
+            "bash",
+            {"command": "sleep 60 & echo $! > child.pid; sleep 60", "timeout": 1},
+        )
+        self.assertIn("timeout de 1s", output)
+        pid = int((self.root / "child.pid").read_text())
+        deadline = time.monotonic() + 2  # SIGKILL is asynchronous; give the kernel a moment
+        while _alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(_alive(pid), "o processo filho continuou rodando após o timeout")
+
+    def test_bash_stops_when_cancelled(self) -> None:
+        cancel = threading.Event()
+        threading.Timer(0.5, cancel.set).start()
+        started = time.monotonic()
+        with self.assertRaises(Cancelled):
+            self.tools.run("bash", {"command": "sleep 60"}, cancel=cancel)
+        self.assertLess(time.monotonic() - started, 10)
 
     def test_bad_json_is_reported(self) -> None:
         with self.assertRaises(ToolError):

@@ -6,7 +6,9 @@ import fnmatch
 import json
 import os
 import re
+import signal
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -15,6 +17,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from .errors import Cancelled
 from .workspace import Workspace, WorkspaceError
 
 MAX_OUTPUT = 30_000
@@ -62,6 +65,22 @@ def _is_binary(path: Path) -> bool:
     except OSError:
         return False
     return b"\x00" in chunk
+
+
+def _kill_tree(process: subprocess.Popen) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _drain(process: subprocess.Popen) -> tuple[str, str]:
+    """Collect what the killed process wrote; give up if a stray child still holds the pipes."""
+    try:
+        stdout, stderr = process.communicate(timeout=2)
+    except subprocess.TimeoutExpired:
+        return "", ""
+    return stdout or "", stderr or ""
 
 
 class _HTMLText(HTMLParser):
@@ -190,13 +209,19 @@ class Tools:
         ]
 
     # ------------------------------------------------------------------ run
-    def run(self, name: str, arguments: str | dict[str, Any] | None) -> str:
+    def run(
+        self,
+        name: str,
+        arguments: str | dict[str, Any] | None,
+        cancel: threading.Event | None = None,
+    ) -> str:
         args = self._parse_args(arguments)
         handler = getattr(self, f"_tool_{name}", None)
         if handler is None:
             raise ToolError(f"ferramenta desconhecida: {name}")
+        extra = {"cancel": cancel} if name == "bash" else {}
         try:
-            return _truncate(handler(**args))
+            return _truncate(handler(**args, **extra))
         except WorkspaceError as exc:
             raise ToolError(str(exc)) from exc
         except TypeError as exc:
@@ -259,6 +284,8 @@ class Tools:
             raise ToolError(f"arquivo não encontrado: {path}")
         text = target.read_text(encoding="utf-8")
         occurrences = text.count(old_string)
+        if not old_string:
+            raise ToolError("old_string não pode ser vazio")
         if occurrences == 0:
             raise ToolError("old_string não encontrado no arquivo")
         if occurrences > 1 and not replace_all:
@@ -354,31 +381,44 @@ class Tools:
         note = "\n… limite de 200 resultados atingido" if len(results) >= 200 else ""
         return "\n".join(results) + note
 
-    def _tool_bash(self, command: str, timeout: int = 120) -> str:
+    def _tool_bash(self, command: str, timeout: int = 120, cancel: threading.Event | None = None) -> str:
         seconds = max(1, min(int(timeout or 120), 600))
         env = dict(os.environ)
         env.update({"TERM": "dumb", "NO_COLOR": "1", "CLICOLOR": "0", "PAGER": "cat"})
         started = time.monotonic()
-        try:
-            completed = subprocess.run(
-                command,
-                shell=True,
-                cwd=str(self.workspace.root),
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=seconds,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as exc:
-            partial = (exc.stdout or "") + (exc.stderr or "")
-            return f"$ {command}\n(timeout de {seconds}s)\n{_truncate(partial, 10_000)}"
+        # A new session lets us kill the whole tree (shell + children), not just the shell.
+        process = subprocess.Popen(
+            command,
+            shell=True,
+            cwd=str(self.workspace.root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            env=env,
+            start_new_session=True,
+        )
+        deadline = started + seconds
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if cancel is not None and cancel.is_set():
+                    _kill_tree(process)
+                    _drain(process)
+                    raise Cancelled()
+                if time.monotonic() >= deadline:
+                    _kill_tree(process)
+                    stdout, stderr = _drain(process)
+                    partial = (stdout or "") + (stderr or "")
+                    return f"$ {command}\n(timeout de {seconds}s)\n{_truncate(partial, 10_000)}"
         elapsed = time.monotonic() - started
-        output = completed.stdout
-        if completed.stderr:
-            output += ("\n" if output else "") + completed.stderr
+        output = stdout
+        if stderr:
+            output += ("\n" if output else "") + stderr
         output = output.rstrip() or "(sem saída)"
-        return f"$ {command}\nexit {completed.returncode} · {elapsed:.1f}s\n{_truncate(output)}"
+        return f"$ {command}\nexit {process.returncode} · {elapsed:.1f}s\n{_truncate(output)}"
 
     def _tool_webfetch(self, url: str) -> str:
         parsed = urllib.parse.urlparse(url)
