@@ -7,6 +7,7 @@ import time
 from collections import deque
 from typing import Any, Callable
 
+from .context import DEFAULT_CONTEXT_BUDGET, compact_wire
 from .errors import Cancelled
 from .prompt import system_prompt
 from .provider import ProviderError
@@ -70,6 +71,7 @@ class Agent:
         gate: ApprovalGate | None = None,
         allowlist: set[str] | None = None,
         max_steps: int = 24,
+        context_budget: int = DEFAULT_CONTEXT_BUDGET,
     ):
         self.provider = provider
         self.tools = tools
@@ -79,6 +81,7 @@ class Agent:
         self.gate = gate or ApprovalGate()
         self.allowlist = allowlist if allowlist is not None else set()
         self.max_steps = max_steps
+        self.context_budget = context_budget
 
     def _check_cancel(self) -> None:
         if self.cancel.is_set():
@@ -103,8 +106,11 @@ class Agent:
                     reasoning_parts.append(chunk)
                     self.emit({"type": "reasoning_delta", "text": chunk})
 
+                history, pruned = compact_wire(messages, self.context_budget)
+                if pruned:
+                    self.emit({"type": "context_compacted", "pruned": pruned})
                 wire = [{"role": "system", "content": system_prompt(str(self.tools.workspace.root), self.provider.model)}]
-                wire.extend(messages)
+                wire.extend(history)
                 turn = self.provider.stream(
                     wire,
                     self.tools.schemas(),
