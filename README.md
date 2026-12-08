@@ -36,11 +36,11 @@ If your system does not have FUSE:
 
 - Linux x86_64 with a Wayland or X11 session;
 - GTK 4 and libadwaita are bundled inside the AppImage;
-- a provider with an OpenAI-compatible `/chat/completions` endpoint and tool calling.
+- a provider with an OpenAI-compatible `/chat/completions` endpoint and tool calling, or the native Anthropic Messages API.
 
 ## Configure a provider
 
-Open **Ajustes** (`Ctrl+,`) → **Provedor**. Presets are included for Numes, OpenAI, OpenRouter, Groq, Ollama and LM Studio; any compatible endpoint works.
+Open **Ajustes** (`Ctrl+,`) → **Provedor**. Presets are included for Numes, OpenAI, OpenRouter, Anthropic (native API), Groq, Ollama and LM Studio; any compatible endpoint works.
 
 | Field | Example |
 | --- | --- |
@@ -94,7 +94,7 @@ The build script downloads PyInstaller and appimagetool on first run, bundles Py
 ```
 the_harness/
   core/
-    provider.py   OpenAI-compatible SSE client (stdlib only)
+    provider.py   OpenAI-compatible and native Anthropic SSE clients (stdlib only)
     agent.py      agent loop, approvals, cancellation
     tools.py      sandboxed file/shell/web tools
     sessions.py   JSON session store
