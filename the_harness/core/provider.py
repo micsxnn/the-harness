@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -14,6 +15,11 @@ from .errors import Cancelled
 
 class ProviderError(Exception):
     pass
+
+
+# Statuses that usually mean "try again later": rate limits and provider overload.
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+MAX_RETRY_WAIT = 30.0
 
 
 @dataclass
@@ -49,12 +55,16 @@ class OpenAICompatibleProvider:
         model: str,
         extra_headers: dict[str, str] | None = None,
         timeout: int = 300,
+        retries: int = 3,
+        retry_delay: float = 1.0,
     ):
         self.base_url = (base_url or "").strip().rstrip("/")
         self.api_key = (api_key or "").strip()
         self.model = model
         self.extra_headers = extra_headers or {}
         self.timeout = timeout
+        self.retries = retries
+        self.retry_delay = retry_delay
 
     @property
     def endpoint(self) -> str:
@@ -114,6 +124,35 @@ class OpenAICompatibleProvider:
             hint = " — limite de requisições do provedor"
         return f"HTTP {exc.code} do provedor{hint}. {body}".strip()
 
+    def _open(self, request: urllib.request.Request, cancel=None):
+        """Open the connection, retrying transient HTTP errors with exponential backoff.
+
+        Only the request is retried, before any streamed content is consumed, so a
+        retry can never duplicate part of an answer.
+        """
+        for attempt in range(self.retries + 1):
+            try:
+                return urllib.request.urlopen(request, timeout=self.timeout)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in RETRY_STATUSES or attempt == self.retries:
+                    raise
+                wait = self._retry_after(exc) or self.retry_delay * (2**attempt)
+                exc.close()
+            if cancel is not None:
+                if cancel.wait(wait):
+                    raise Cancelled()
+            else:
+                time.sleep(wait)
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _retry_after(exc: urllib.error.HTTPError) -> float | None:
+        value = exc.headers.get("Retry-After") if exc.headers else None
+        try:
+            return min(float(value), MAX_RETRY_WAIT) if value else None
+        except ValueError:
+            return None
+
     @staticmethod
     def _wire_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         allowed = {"role", "content", "tool_calls", "tool_call_id", "name"}
@@ -154,7 +193,7 @@ class OpenAICompatibleProvider:
         tool_acc: dict[int, dict[str, str]] = {}
 
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with self._open(request, cancel) as response:
                 content_type = (response.headers.get("content-type") or "").lower()
                 if "application/json" in content_type and "event-stream" not in content_type:
                     self._consume_json(

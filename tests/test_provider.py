@@ -11,6 +11,7 @@ from the_harness.core.provider import OpenAICompatibleProvider, ProviderError
 class Handler(BaseHTTPRequestHandler):
     models = ["model-b", "model-a"]
     fail_auth = False
+    transient: list[int] = []  # statuses to answer, in order, before streaming
 
     def log_message(self, *_args) -> None:
         return
@@ -30,6 +31,15 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         payload = json.loads(self.rfile.read(length) or b"{}")
         self.server.last_payload = payload  # type: ignore[attr-defined]
+        if self.transient:
+            status = self.transient.pop(0)
+            body = b'{"error":{"message":"busy"}}'
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.fail_auth:
             body = b'{"error":{"message":"invalid key"}}'
             self.send_response(401)
@@ -96,6 +106,21 @@ class ProviderTest(unittest.TestCase):
 
     def setUp(self) -> None:
         Handler.fail_auth = False
+        Handler.transient = []
+
+    def test_transient_errors_are_retried(self) -> None:
+        Handler.transient = [503, 429]
+        provider = OpenAICompatibleProvider(self.base, "key", "test-model", retry_delay=0)
+        turn = provider.stream([{"role": "user", "content": "oi"}])
+        self.assertEqual(turn.content, "Hello")
+        self.assertEqual(Handler.transient, [])
+
+    def test_gives_up_after_retries(self) -> None:
+        Handler.transient = [503] * 4
+        provider = OpenAICompatibleProvider(self.base, "key", "test-model", retry_delay=0, retries=3)
+        with self.assertRaises(ProviderError) as caught:
+            provider.stream([{"role": "user", "content": "oi"}])
+        self.assertIn("503", str(caught.exception))
 
     def test_stream_accumulates_text_and_tools(self) -> None:
         provider = OpenAICompatibleProvider(self.base, "key", "test-model")
