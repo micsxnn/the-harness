@@ -140,7 +140,34 @@ class AgentTest(unittest.TestCase):
         )
         agent.run([{"role": "user", "content": "faça"}])
         self.assertIn({"type": "run_done", "reason": "cancelled"}, self.events)
-        self.assertFalse(any(e["type"] == "tool_end" for e in self.events))
+        ends = [e for e in self.events if e["type"] == "tool_end"]
+        self.assertEqual([e["ok"] for e in ends], [False])
+
+    def test_cancel_leaves_no_dangling_tool_calls(self) -> None:
+        # The provider rejects an assistant message whose tool_calls have no matching
+        # "tool" reply, so a cancelled run must still answer every call it announced.
+        cancel = threading.Event()
+
+        def emit(event: dict[str, Any]) -> None:
+            self.events.append(event)
+            if event.get("type") == "tool_end" and event.get("id") == "c0":
+                cancel.set()
+
+        turn = Turn(
+            content="",
+            tool_calls=[
+                {"id": "c0", "type": "function", "function": {"name": "list", "arguments": "{}"}},
+                {"id": "c1", "type": "function", "function": {"name": "list", "arguments": "{\"path\": \".\"}"}},
+            ],
+            finish_reason="tool_calls",
+        )
+        agent = Agent(FakeProvider([turn]), self.tools, emit=emit, cancel=cancel, approval_mode="auto")
+        messages = [{"role": "user", "content": "faça"}]
+        agent.run(messages)
+        announced = {c["id"] for c in messages[1]["tool_calls"]}
+        answered = {m["tool_call_id"] for m in messages if m["role"] == "tool"}
+        self.assertEqual(announced, answered)
+        self.assertIn({"type": "run_done", "reason": "cancelled"}, self.events)
 
     def test_max_steps_stops(self) -> None:
         turns = [tool_turn("list", {"path": "."}, call_id=f"c{i}") for i in range(6)]

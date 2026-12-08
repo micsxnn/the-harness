@@ -20,6 +20,7 @@ LOOP_MESSAGE = (
     "argumentos e não será executada de novo. Mude a abordagem: revise o resultado anterior, "
     "tente outro comando ou explique o bloqueio ao usuário."
 )
+CANCEL_MESSAGE = "Execução cancelada pelo usuário antes desta ferramenta terminar."
 
 
 class ApprovalGate:
@@ -91,6 +92,8 @@ class Agent:
         """Mutates `messages` in place and emits UI events until the run ends."""
         self.emit({"type": "run_start"})
         recent_calls: deque[tuple[str, str]] = deque(maxlen=REPEAT_LIMIT)
+        # Calls announced by the model that still have no "tool" reply in `messages`.
+        unanswered: list[dict[str, Any]] = []
         try:
             for step in range(self.max_steps):
                 self._check_cancel()
@@ -134,6 +137,7 @@ class Agent:
                     self.emit({"type": "run_done", "reason": "complete"})
                     return
 
+                unanswered = list(turn.tool_calls)
                 for call in turn.tool_calls:
                     self._check_cancel()
                     call_id = str(call.get("id") or "")
@@ -215,6 +219,7 @@ class Agent:
                             "content": output,
                         }
                     )
+                    unanswered.pop(0)
                     self.emit(
                         {
                             "type": "tool_end",
@@ -229,6 +234,13 @@ class Agent:
 
             self.emit({"type": "run_done", "reason": "max_steps"})
         except Cancelled:
+            # The provider rejects tool_calls without a reply, so answer the ones left open.
+            for call in unanswered:
+                call_id = str(call.get("id") or "")
+                messages.append({"role": "tool", "tool_call_id": call_id, "content": CANCEL_MESSAGE})
+                self.emit({"type": "tool_end", "id": call_id, "name": str((call.get("function") or {}).get("name") or ""),
+                           "arguments": str((call.get("function") or {}).get("arguments") or "{}"),
+                           "ok": False, "output": CANCEL_MESSAGE, "duration": 0.0})
             self.emit({"type": "run_done", "reason": "cancelled"})
         except ProviderError as exc:
             self.emit({"type": "error", "message": str(exc)})
