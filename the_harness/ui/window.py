@@ -599,6 +599,9 @@ class HarnessWindow(Gtk.ApplicationWindow):
             self.chat.tool_start(event.get("call") or {})
         elif kind == "tool_end":
             self.chat.tool_end(event)
+            # Grava a cada ferramenta concluída: um crash perde no máximo o passo atual.
+            if self._session is not None:
+                self.store.save(self._session)
         elif kind == "approval_request":
             call = event.get("call") or {}
             call_id = str(call.get("id") or "")

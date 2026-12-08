@@ -37,7 +37,7 @@ class CompactWireTest(unittest.TestCase):
     def test_returns_history_untouched_under_budget(self) -> None:
         history = big_history()
         wire, pruned = compact_wire(history, budget_tokens=10_000_000)
-        self.assertIs(wire, history)
+        self.assertEqual(wire, history)
         self.assertEqual(pruned, 0)
 
     def test_prunes_old_tool_output_and_keeps_last_two(self) -> None:
@@ -107,3 +107,26 @@ class AgentCompactionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepairHistoryTest(unittest.TestCase):
+    def test_unanswered_tool_call_gets_placeholder(self) -> None:
+        history: list[dict[str, Any]] = [
+            {"role": "user", "content": "rode"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "a"}, {"id": "b"}]},
+            {"role": "tool", "tool_call_id": "a", "content": "ok"},
+        ]
+        wire, _ = compact_wire(history, budget_tokens=10_000)
+        answered = {m["tool_call_id"] for m in wire if m.get("role") == "tool"}
+        self.assertEqual(answered, {"a", "b"})
+        self.assertEqual(wire[-1]["role"], "tool")
+        self.assertEqual(len(history), 3, "histórico salvo não deve ser alterado")
+
+    def test_orphan_tool_result_is_dropped(self) -> None:
+        history: list[dict[str, Any]] = [
+            {"role": "user", "content": "oi"},
+            {"role": "tool", "tool_call_id": "zz", "content": "solto"},
+            {"role": "assistant", "content": "tudo certo"},
+        ]
+        wire, _ = compact_wire(history, budget_tokens=10_000)
+        self.assertEqual([m["role"] for m in wire], ["user", "assistant"])
