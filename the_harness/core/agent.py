@@ -18,7 +18,7 @@ from .context import (
 from .errors import Cancelled
 from .prompt import system_prompt
 from .provider import ContextLimitError, ProviderError, Turn
-from .tools import DANGEROUS_TOOLS, ToolError, Tools, blocked_reason, permission_key
+from .tools import DANGEROUS_TOOLS, ToolError, Tools, blocked_reason, permission_keys
 
 # After this many identical tool calls in a row, the agent stops running them.
 REPEAT_LIMIT = 3
@@ -324,7 +324,12 @@ class Agent:
 
                     decision = "allow"
                     blocked = blocked_reason(name, arguments)
-                    key = permission_key(name, arguments)
+                    keys = permission_keys(name, arguments)
+                    # Compound commands run only when every segment is trusted; reminding
+                    # ("always") is only offered for single-command calls, because
+                    # remembering one program of a chain would approve much more later.
+                    trusted = keys is not None and all(key in self.allowlist for key in keys)
+                    rememberable = keys is not None and len(keys) == 1
                     if looping:
                         decision = "loop"
                     elif blocked:
@@ -332,12 +337,12 @@ class Agent:
                     elif name in DANGEROUS_TOOLS:
                         if self.plan_mode:
                             decision = "plan"
-                        elif self.approval_mode == "ask" and (key is None or key not in self.allowlist):
+                        elif self.approval_mode == "ask" and not trusted:
                             self.gate.create(call_id)
                             self.emit(
                                 {
                                     "type": "approval_request",
-                                    "remember": key is not None,
+                                    "remember": rememberable,
                                     "call": {
                                         "id": call_id,
                                         "name": name,
@@ -347,8 +352,8 @@ class Agent:
                             )
                             decision = self.gate.wait(call_id, self.cancel)
                             if decision == "always":
-                                if key is not None:
-                                    self.allowlist.add(key)
+                                if rememberable:
+                                    self.allowlist.add(keys[0])  # type: ignore[index]
                                 decision = "allow"
                             self.emit(
                                 {

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from the_harness.core.errors import Cancelled
-from the_harness.core.tools import DANGEROUS_TOOLS, ToolError, Tools, blocked_reason, permission_key
+from the_harness.core.tools import DANGEROUS_TOOLS, permission_keys, ToolError, Tools, blocked_reason, permission_key
 
 from the_harness.core.workspace import Workspace
 
@@ -120,6 +120,29 @@ class ToolsTest(unittest.TestCase):
             self.tools.run("todo", {"items": [{"content": "a", "status": "talvez"}]})
         with self.assertRaises(ToolError):
             self.tools.run("todo", {"items": [{"content": "  ", "status": "pending"}]})
+
+    def test_permission_keys_split_compound_commands(self) -> None:
+        keys = permission_keys("bash", {"command": "git status && echo feito"})
+        self.assertEqual(keys, ["bash:git", "bash:echo"])
+        self.assertEqual(
+            permission_keys("bash", {"command": "cat a | grep b; ls"}),
+            ["bash:cat", "bash:grep", "bash:ls"],
+        )
+
+    def test_permission_keys_respect_quotes(self) -> None:
+        self.assertEqual(permission_keys("bash", {"command": "echo 'a && b'"}), ["bash:echo"])
+        self.assertEqual(permission_keys("bash", {'command': 'echo "x; y"'}), ["bash:echo"])
+
+    def test_permission_keys_refuse_un_scannable_commands(self) -> None:
+        self.assertIsNone(permission_keys("bash", {"command": "echo $(pwd)"}))
+        self.assertIsNone(permission_keys("bash", {"command": "echo `pwd`"}))
+        self.assertIsNone(permission_keys("bash", {"command": "(cd x && make)"}))
+        self.assertIsNone(permission_keys("bash", {"command": "FOO=1 make"}))
+        self.assertIsNone(permission_keys("bash", {"command": "   "}))
+
+    def test_permission_keys_handle_simple_commands_as_before(self) -> None:
+        self.assertEqual(permission_keys("bash", {"command": "git status"}), ["bash:git"])
+        self.assertEqual(permission_keys("write", {"path": "a"}), ["write"])
 
     def test_todo_is_not_dangerous(self) -> None:
         self.assertNotIn("todo", DANGEROUS_TOOLS)

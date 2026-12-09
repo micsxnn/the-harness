@@ -155,17 +155,48 @@ def blocked_reason(name: str, arguments: str | dict[str, Any] | None) -> str | N
     return None
 
 
-def permission_key(name: str, arguments: str | dict[str, Any] | None) -> str | None:
-    """What an "always allow" answer remembers: the tool, or the program of a simple `bash` command.
+def split_command(command: str) -> list[str]:
+    """Split a command line into its top-level segments, respecting quotes.
 
-    Returns None for commands that chain, redirect, substitute or run a wrapper program, since
-    remembering them would approve more than the user saw.
+    Chained commands are approved only when every segment is allowed, so the split
+    must survive quoting: `echo 'a && b'` is one segment. Anything the scanner cannot
+    see through safely (subshells, command substitution, here-doc openers) makes the
+    whole line one atomic segment the caller should treat as un-rememberable.
     """
-    if name != "bash":
-        return name
-    command = str(_arguments(arguments).get("command") or "")
+    segments: list[str] = []
+    buffer: list[str] = []
+    quote: str | None = None
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            buffer.append(char)
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+            buffer.append(char)
+        elif command.startswith("&&", index) or command.startswith("||", index):
+            segments.append("".join(buffer))
+            buffer = []
+            index += 2
+            continue
+        elif char in ";|\n":
+            segments.append("".join(buffer))
+            buffer = []
+        elif char in "(<`>":
+            return None  # subshell, command substitution or redirection: opaque to approval
+        else:
+            buffer.append(char)
+        index += 1
+    segments.append("".join(buffer))
+    segments = [segment.strip() for segment in segments if segment.strip()]
+    return segments
+
+
+def _simple_key(command: str) -> str | None:
     simple = re.sub(r"\d*>&\d+", "", command)  # "2>&1" is not a redirect to a file
-    if _COMPOUND_RE.search(simple) or "$(" in simple or "${" in simple:
+    if "$(" in simple or "${" in simple or "`" in simple:
         return None
     try:
         tokens = shlex.split(simple)
@@ -177,6 +208,33 @@ def permission_key(name: str, arguments: str | dict[str, Any] | None) -> str | N
     if program in WRAPPER_PROGRAMS:
         return None
     return f"bash:{program}"
+
+
+def permission_keys(name: str, arguments: str | dict[str, Any] | None) -> list[str] | None:
+    """Keys an approval would honor: the tool, or one `bash:<program>` per segment.
+
+    None means "this call can never be auto-allowed": a wrapper program, an
+    assignment, command substitution or nothing scannable at the start.
+    """
+    if name != "bash":
+        return [name]
+    command = str(_arguments(arguments).get("command") or "")
+    command = re.sub(r"\d*>&\d+", "", command)  # "2>&1" is a stream redirect, not a file
+    segments = split_command(command)
+    if not segments:
+        return None
+    keys = [_simple_key(segment) for segment in segments]
+    if any(key is None for key in keys):
+        return None
+    return keys
+
+
+def permission_key(name: str, arguments: str | dict[str, Any] | None) -> str | None:
+    """Single key for a simple invocation; None when there is anything to distrust."""
+    keys = permission_keys(name, arguments)
+    if keys is None or len(keys) != 1:
+        return None
+    return keys[0]
 
 
 def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:

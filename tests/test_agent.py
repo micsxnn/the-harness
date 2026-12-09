@@ -161,6 +161,34 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(allowlist, set())
         self.assertEqual(len(self.approval_commands()), 2)
 
+    def test_compound_command_runs_only_if_every_segment_is_trusted(self) -> None:
+        allowlist = {"bash:git", "bash:echo"}
+        self.run_with_answers(
+            [tool_turn("bash", {"command": "git status && echo feito"}, "c1"), Turn(content="pronto")],
+            lambda _c: "deny",
+            allowlist,
+        )
+        self.assertEqual(self.approval_commands(), [])  # não perguntou
+
+    def test_compound_with_untrusted_segment_still_asks(self) -> None:
+        allowlist = {"bash:git"}
+        self.run_with_answers(
+            [tool_turn("bash", {"command": "git status && echo feito"}, "c1"), Turn(content="pronto")],
+            lambda _c: "deny",
+            allowlist,
+        )
+        self.assertEqual(self.approval_commands(), ["git status && echo feito"])
+
+    def test_compound_command_is_never_remembered(self) -> None:
+        allowlist: set[str] = set()
+        self.run_with_answers(
+            [tool_turn("bash", {"command": "git status && echo feito"}, "c1"), Turn(content="pronto")],
+            lambda _c: "always",
+            allowlist,
+        )
+        self.assertEqual(allowlist, set())  # permitir uma vez não ensina os segmentos
+        self.assertEqual(self.approval_commands(), ["git status && echo feito"])
+
     def test_blocked_command_is_refused_even_in_full_access(self) -> None:
         messages = self.run_agent(
             [tool_turn("bash", {"command": "rm -rf /"}), Turn(content="pronto")], mode="full"
