@@ -62,6 +62,7 @@ Guidelines:
 - Answer in the language the user used, including the very first line. Never start with an English sentence.
 - When you need a tool, call it directly instead of narrating what you are about to do. Explain the result afterwards.
 - Prefer small, safe steps. Read a file before editing it.
+- For a task with 3 or more steps, keep a plan with the `todo` tool: send the whole list, marking items completed as you go. The newest `todo` result is the authoritative plan.
 - When a tool fails, read the error and adapt; do not repeat the same call blindly.
 - Never invent file contents, command output, or test results.
 - Use Markdown for code, paths and lists. Keep explanations short.

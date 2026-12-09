@@ -25,6 +25,11 @@ CANCEL_MESSAGE = "Execução cancelada pelo usuário antes desta ferramenta term
 # "full" também libera caminhos fora do workspace (ver Workspace.confined).
 APPROVAL_MODES = ("ask", "auto", "full")
 BLOCKED_MESSAGE = "Comando bloqueado pelo harness ({reason}). Ele não foi executado; escolha outro caminho."
+MAX_STEPS_MESSAGE = (
+    "Você atingiu o limite de passos desta rodada. Conclua agora: termine o que estiver em "
+    "andamento, verifique o que já mudou e apresente o resultado em poucas linhas. Não comece "
+    "uma nova investigação."
+)
 PLAN_MESSAGE = (
     "Modo plano ativo: ferramentas que alteram o computador (write, edit, bash, webfetch) "
     "estão desligadas. Investigue com read, list, glob e grep e apresente um plano ao usuário."
@@ -139,7 +144,13 @@ class Agent:
         # Calls announced by the model that still have no "tool" reply in `messages`.
         unanswered: list[dict[str, Any]] = []
         try:
-            for step in range(self.max_steps):
+            # After the cap, one wrap-up message gives the model a chance to close out
+            # instead of stopping mid-task with no explanation.
+            wrap_at = self.max_steps
+            for step in range(self.max_steps + 2):
+                if step == wrap_at and not self.cancel.is_set():
+                    messages.append({"role": "user", "content": MAX_STEPS_MESSAGE})
+
                 self._check_cancel()
                 self.emit({"type": "assistant_start", "step": step})
                 text_parts: list[str] = []

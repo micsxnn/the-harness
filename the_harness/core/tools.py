@@ -245,9 +245,14 @@ class _HTMLText(HTMLParser):
         return value.strip()
 
 
+_TODO_STATES = ("pending", "in_progress", "completed")
+
+
 class Tools:
     def __init__(self, workspace: Workspace):
         self.workspace = workspace
+        # Task plan for the current run; the `todo` tool rewrites it whole.
+        self.todos: list[dict[str, str]] = []
 
     # --------------------------------------------------------------- schemas
     def schemas(self) -> list[dict[str, Any]]:
@@ -337,6 +342,30 @@ class Tools:
                 {"url": {"type": "string"}},
                 ["url"],
             ),
+            fn(
+                "todo",
+                "Keep the task plan. Send the WHOLE list every time: it replaces the previous one. "
+                "Use it for any task with 3+ steps; the rendered plan survives context compaction.",
+                {
+                    "items": {
+                        "type": "array",
+                        "description": "Full plan. status: pending, in_progress (at most one) or completed.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "content": {"type": "string"},
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["pending", "in_progress", "completed"],
+                                },
+                            },
+                            "required": ["content", "status"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                ["items"],
+            ),
         ]
 
     # ------------------------------------------------------------------ run
@@ -376,6 +405,39 @@ class Tools:
         return value
 
     # --------------------------------------------------------------- tools
+    def _tool_todo(self, items: list[dict[str, Any]]) -> str:
+        """Replace the whole task plan and render it.
+
+        The list lives on the Tools instance, which exists for one run, so a new
+        run starts fresh. The rendered plan comes back as a tool result every
+        call, which keeps the plan in the newest history entries and lets it
+        survive context pruning of older outputs.
+        """
+        if not isinstance(items, list):
+            raise ToolError("items deve ser uma lista")
+        clean: list[dict[str, str]] = []
+        for entry in items:
+            content = str((entry or {}).get("content") or "").strip()
+            status = str((entry or {}).get("status") or "pending")
+            if not content:
+                raise ToolError("cada item precisa de content")
+            if status not in _TODO_STATES:
+                raise ToolError(f"status inválido: {status} (use {', '.join(_TODO_STATES)})")
+            clean.append({"content": content, "status": status})
+        active = [item for item in clean if item["status"] == "in_progress"]
+        if len(active) > 1:
+            raise ToolError(f"só um item pode estar in_progress ({len(active)} recebidos)")
+        self.todos = clean
+        if not clean:
+            return "(plano vazio)"
+        marks = {"pending": "pendente", "in_progress": "em andamento", "completed": "concluído"}
+        lines = ["# Plano da tarefa"]
+        for position, item in enumerate(clean, 1):
+            lines.append(f"{position}. [{marks[item['status']]}] {item['content']}")
+        left = sum(1 for item in clean if item["status"] != "completed")
+        lines.append(f"({left} item(ns) restante(s))")
+        return "\n".join(lines)
+
     def _tool_read(self, path: str, offset: int = 1, limit: int = READ_LIMIT) -> str:
         target = self.workspace.resolve(path)
         if not target.exists() or not target.is_file():

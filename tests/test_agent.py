@@ -68,7 +68,7 @@ class AgentTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_agent(self, turns, mode="ask", allowlist=None, plan_mode=False):
+    def run_agent(self, turns, mode="ask", allowlist=None, plan_mode=False, max_steps=6):
         provider = FakeProvider(turns)
         agent = Agent(
             provider,
@@ -78,7 +78,7 @@ class AgentTest(unittest.TestCase):
             approval_mode=mode,
             gate=ApprovalGate(),
             allowlist=allowlist,
-            max_steps=6,
+            max_steps=max_steps,
             plan_mode=plan_mode,
         )
         messages = [{"role": "user", "content": "faça"}]
@@ -148,6 +148,16 @@ class AgentTest(unittest.TestCase):
         ends = [e for e in self.events if e.get("type") == "tool_end"]
         self.assertFalse(ends[0]["ok"])
         self.assertFalse([e for e in self.events if e.get("type") == "approval_request"])
+
+    def test_max_steps_injects_wrap_up_message(self) -> None:
+        turns = [tool_turn("list", {"path": "."}, call_id=f"c{i}") for i in range(20)]
+        messages = self.run_agent(turns, mode="auto", max_steps=2)
+        self.assertEqual(self.done_reason(), "max_steps")
+        wrap = [m for m in messages if m["role"] == "user" and "limite de passos" in m["content"]]
+        self.assertEqual(len(wrap), 1)
+        # the wrap-up message comes before the last tool batch, giving the model a chance
+        ends = [e for e in self.events if e.get("type") == "tool_end"]
+        self.assertGreater(len(ends), 2)
 
     def test_context_overflow_retries_with_smaller_budget(self) -> None:
         provider = OverflowProvider(limit_chars=16_000)

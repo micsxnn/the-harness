@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 from the_harness.core.errors import Cancelled
-from the_harness.core.tools import ToolError, Tools, blocked_reason, permission_key
+from the_harness.core.tools import DANGEROUS_TOOLS, ToolError, Tools, blocked_reason, permission_key
+
 from the_harness.core.workspace import Workspace
 
 
@@ -89,6 +90,39 @@ class ToolsTest(unittest.TestCase):
         self.tools.run("write", {"path": "a.txt", "content": body})
         self.tools.run("edit", {"path": "a.txt", "old_string": "a\n\nb", "new_string": "a\n\nc"})
         self.assertEqual((self.root / "a.txt").read_text(), "a\n\nc\n")
+
+    def test_todo_stores_and_renders_the_whole_plan(self) -> None:
+        output = self.tools.run(
+            "todo",
+            {"items": [
+                {"content": "ler o teste", "status": "completed"},
+                {"content": "corrigir o bug", "status": "in_progress"},
+                {"content": "rodar a suíte", "status": "pending"},
+            ]},
+        )
+        self.assertIn("corrigir o bug", output)
+        self.assertIn("pendente", output)
+        again = self.tools.run("todo", {"items": [{"content": "só isto", "status": "pending"}]})
+        self.assertNotIn("corrigir o bug", again)
+
+    def test_todo_rejects_two_in_progress(self) -> None:
+        with self.assertRaises(ToolError):
+            self.tools.run(
+                "todo",
+                {"items": [
+                    {"content": "a", "status": "in_progress"},
+                    {"content": "b", "status": "in_progress"},
+                ]},
+            )
+
+    def test_todo_rejects_unknown_status_and_empty_content(self) -> None:
+        with self.assertRaises(ToolError):
+            self.tools.run("todo", {"items": [{"content": "a", "status": "talvez"}]})
+        with self.assertRaises(ToolError):
+            self.tools.run("todo", {"items": [{"content": "  ", "status": "pending"}]})
+
+    def test_todo_is_not_dangerous(self) -> None:
+        self.assertNotIn("todo", DANGEROUS_TOOLS)
 
     def test_sandbox_blocks_escape(self) -> None:
         outside = Path(self._tmp.name).parent / "escape.txt"
