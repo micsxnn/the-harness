@@ -45,6 +45,7 @@ PROVIDER_PRESETS: list[dict[str, Any]] = [
         "name": "Anthropic",
         "kind": "anthropic",
         "base_url": "https://api.anthropic.com",
+        "context_budget": 120_000,
         "models": ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"],
         "api_key": "",
     },

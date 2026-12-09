@@ -28,6 +28,28 @@ class FakeProvider:
         return turn
 
 
+class SummarizeProvider(FakeProvider):
+    """Refuses big requests, but answers summarizer calls (no tools) with a short summary."""
+
+    def __init__(self, limit_chars: int):
+        super().__init__([Turn(content="pronto")])
+        self.limit_chars = limit_chars
+        self.saw_summary = False
+        self.final_wire_holds_summary = False
+
+    def stream(self, messages, tools, on_text=None, on_reasoning=None, cancel=None):
+        if not tools:
+            self.saw_summary = True
+            return Turn(content="Usuário pediu X; mudamos Y; testes verdes.")
+        size = sum(len(str(m.get("content") or "")) for m in messages)
+        if size > self.limit_chars:
+            raise ContextLimitError("contexto excedido")
+        self.final_wire_holds_summary = any(
+            str(m.get("content") or "").startswith("Resumo do contexto anterior") for m in messages
+        )
+        return super().stream(messages, tools, on_text, on_reasoning, cancel)
+
+
 class OverflowProvider(FakeProvider):
     """Refuses requests larger than `limit_chars`, like a provider with a small context window."""
 
@@ -168,6 +190,38 @@ class AgentTest(unittest.TestCase):
         self.assertGreater(len(provider.sizes), 2)  # refused at least once, then accepted
         self.assertLess(provider.sizes[-1], provider.sizes[0])
         self.assertTrue([e for e in self.events if e.get("type") == "context_retry"])
+
+    def test_context_summarizes_when_pruning_is_not_enough(self) -> None:
+        provider = SummarizeProvider(limit_chars=3_000)
+        messages = [
+            {"role": "user", "content": "leia os arquivos"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": f"r{i}", "type": "function", "function": {"name": "read", "arguments": "{}"}}
+                for i in range(3)
+            ]},
+            {"role": "tool", "tool_call_id": "r0", "content": "x" * 6000},
+            {"role": "tool", "tool_call_id": "r1", "content": "x" * 6000},
+            {"role": "tool", "tool_call_id": "r2", "content": "x" * 6000},
+            {"role": "assistant", "content": "análise: " + "y" * 4000},
+            {"role": "user", "content": "continue"},
+        ]
+        self.agent_for(provider).run(messages)
+        self.assertEqual(self.done_reason(), "complete")
+        self.assertTrue(provider.saw_summary)
+        self.assertTrue(provider.final_wire_holds_summary)
+        self.assertTrue([e for e in self.events if e.get("type") == "context_summarized"])
+        # only the wire copy holds the summary; the saved history stays complete
+        self.assertFalse(
+            any("Resumo do contexto anterior" in str(m.get("content") or "") for m in messages)
+        )
+
+    def test_usage_calibrates_the_token_estimator(self) -> None:
+        provider = FakeProvider([Turn(content="pronto", usage={"prompt_tokens": 999_999})])
+        agent = self.agent_for(provider)
+        agent.run([{"role": "user", "content": "oi"}])
+        # the ratio moved toward reality and stays in the sane range
+        self.assertLess(agent.estimator.chars_per_token, 4.0)
+        self.assertGreaterEqual(agent.estimator.chars_per_token, agent.estimator.MIN_RATIO)
 
     def test_context_overflow_gives_up_at_minimum_budget(self) -> None:
         provider = OverflowProvider(limit_chars=10)

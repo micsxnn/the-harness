@@ -7,7 +7,14 @@ import time
 from collections import deque
 from typing import Any, Callable
 
-from .context import DEFAULT_CONTEXT_BUDGET, MIN_CONTEXT_BUDGET, compact_wire
+from .context import (
+    DEFAULT_CONTEXT_BUDGET,
+    MIN_CONTEXT_BUDGET,
+    TokenEstimator,
+    compact_wire,
+    estimate_tokens,
+    repair_history,
+)
 from .errors import Cancelled
 from .prompt import system_prompt
 from .provider import ContextLimitError, ProviderError, Turn
@@ -25,6 +32,19 @@ CANCEL_MESSAGE = "Execução cancelada pelo usuário antes desta ferramenta term
 # "full" também libera caminhos fora do workspace (ver Workspace.confined).
 APPROVAL_MODES = ("ask", "auto", "full")
 BLOCKED_MESSAGE = "Comando bloqueado pelo harness ({reason}). Ele não foi executado; escolha outro caminho."
+SUMMARIZER_PROMPT = (
+    "Summarize this excerpt of a coding-agent session for an agent that will continue "
+    "the work without seeing it. Keep, in order: the user's goal; decisions made; files "
+    "touched and how; the current state of the code; errors hit and how each was "
+    "resolved; anything still pending. Be concise and factual; never invent details. "
+    "Answer in the same language as the excerpt."
+)
+# User-message header shown to the model when the wire carries a summary.
+SUMMARY_HEADER = "Resumo do contexto anterior desta sessão:\n"
+# Do not bother the model with a summarization call for small histories.
+MIN_SUMMARY_CHARS = 4_000
+# Hard cap on the excerpt rendered for the summarizer.
+MAX_EXCERPT_CHARS = 60_000
 MAX_STEPS_MESSAGE = (
     "Você atingiu o limite de passos desta rodada. Conclua agora: termine o que estiver em "
     "andamento, verifique o que já mudou e apresente o resultado em poucas linhas. Não comece "
@@ -74,6 +94,36 @@ class ApprovalGate:
                 entry[0].set()
 
 
+def _chars(messages: list[dict[str, Any]]) -> int:
+    """Raw character count the wire would carry (the base of the token estimate)."""
+    total = 0
+    for message in messages:
+        total += len(str(message.get("content") or ""))
+        for call in message.get("tool_calls") or []:
+            total += len(str((call.get("function") or {}).get("arguments") or ""))
+    return total
+
+
+def _render_excerpt(messages: list[dict[str, Any]]) -> str:
+    """Plain-text rendering of a history prefix, for the summarizer model."""
+    parts: list[str] = []
+    for message in messages:
+        role = str(message.get("role") or "?")
+        text = str(message.get("content") or "").strip()
+        calls = message.get("tool_calls") or []
+        if role == "tool":
+            if text:
+                parts.append(f"--- resultado ---\n{text}")
+            continue
+        head = f"--- {role} ---{('' + chr(10) + text) if text else ''}"
+        for call in calls:
+            function = call.get("function") or {}
+            head += f"\n[chamou {function.get('name')}({function.get('arguments')})]"
+        parts.append(head)
+    excerpt = "\n\n".join(parts)
+    return excerpt[:MAX_EXCERPT_CHARS]
+
+
 class Agent:
     def __init__(
         self,
@@ -99,32 +149,35 @@ class Agent:
         self.allowlist = allowlist if allowlist is not None else set()
         self.max_steps = max_steps
         self.context_budget = context_budget
+        self.estimator = TokenEstimator()
 
     def _check_cancel(self) -> None:
         if self.cancel.is_set():
             raise Cancelled()
 
     def _request(self, messages: list[dict[str, Any]], on_text, on_reasoning) -> Turn:
-        """Send the compacted history. If the provider refuses it for size, retry with a smaller budget."""
+        """Send the compacted history. If the provider refuses it for size, retry smaller.
+
+        Shrinking runs in tiers: the wire copy is pruned by compact_wire (stale reads,
+        old tool outputs); if it still exceeds the budget, the oldest part of the
+        history is summarized with one extra model call. Only the wire copy ever
+        holds the summary — the saved history stays complete.
+        """
         budget = self.context_budget
+        summarized = False
         while True:
-            history, pruned = compact_wire(messages, budget)
+            history, pruned = compact_wire(messages, budget, self.estimator.chars_per_token)
             if pruned:
                 self.emit({"type": "context_compacted", "pruned": pruned})
-            wire = [
-                {
-                    "role": "system",
-                    "content": system_prompt(
-                        str(self.tools.workspace.root),
-                        self.provider.model,
-                        plan=self.plan_mode,
-                        confined=self.tools.workspace.confined,
-                    ),
-                }
-            ]
-            wire.extend(history)
+            wire = self._wire_from(history)
+            if not summarized and self._summarizable(history):
+                summary_wire = self._summarize_history(history)
+                if summary_wire is not None:
+                    wire = self._wire_from(summary_wire)
+                    summarized = True
+                    self.emit({"type": "context_summarized"})
             try:
-                return self.provider.stream(
+                turn = self.provider.stream(
                     wire,
                     self.tools.schemas(),
                     on_text=on_text,
@@ -135,7 +188,71 @@ class Agent:
                 if budget <= MIN_CONTEXT_BUDGET:
                     raise
                 budget = max(MIN_CONTEXT_BUDGET, budget // 2)
+                summarized = False
                 self.emit({"type": "context_retry", "budget": budget})
+                continue
+            self._observe(wire, turn)
+            return turn
+
+    def _wire_from(self, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        wire = [
+            {
+                "role": "system",
+                "content": system_prompt(
+                    str(self.tools.workspace.root),
+                    self.provider.model,
+                    plan=self.plan_mode,
+                    confined=self.tools.workspace.confined,
+                ),
+            }
+        ]
+        wire.extend(history)
+        return wire
+
+    # ------------------------------------------------------- summarization
+    @staticmethod
+    def _summary_cut(history: list[dict[str, Any]]) -> int | None:
+        """Index where the history can be split: right before the last user message.
+
+        A user message never refers to earlier tool calls, so everything from there
+        on can be sent verbatim without orphan pairs.
+        """
+        for index in range(len(history) - 1, 0, -1):
+            if history[index].get("role") == "user":
+                return index
+        return None
+
+    def _summarizable(self, history: list[dict[str, Any]]) -> bool:
+        cut = self._summary_cut(history)
+        return cut is not None and _chars(history[:cut]) >= MIN_SUMMARY_CHARS
+
+    def _summarize_history(self, history: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+        """Wire copy with the old prefix replaced by one summarized user message, or None."""
+        cut = self._summary_cut(history)
+        if cut is None:
+            return None
+        prompt = [
+            {"role": "system", "content": SUMMARIZER_PROMPT},
+            {"role": "user", "content": "Session excerpt:\n\n" + _render_excerpt(history[:cut])},
+        ]
+        try:
+            turn = self.provider.stream(prompt, None, cancel=self.cancel)
+        except (ContextLimitError, ProviderError):
+            # Summarizing is a best-effort lever; the plain wire may still work.
+            return None
+        summary = turn.content.strip()
+        if not summary:
+            return None
+        return repair_history(
+            [{"role": "user", "content": SUMMARY_HEADER + summary}, *history[cut:]]
+        )
+
+    def _observe(self, wire: list[dict[str, Any]], turn: Turn) -> None:
+        """Feed the real prompt size back into the token estimator."""
+        usage = turn.usage if isinstance(turn.usage, dict) else {}
+        tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+        if tokens:
+            self.estimator.observe(_chars(wire), tokens)
 
     def run(self, messages: list[dict[str, Any]]) -> None:
         """Mutates `messages` in place and emits UI events until the run ends."""

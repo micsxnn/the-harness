@@ -17,6 +17,7 @@ from gi.repository import Adw, GLib, Gtk, Pango
 
 from ..config import Config
 from ..core.agent import Agent, ApprovalGate
+from ..core.context import context_budget_for
 from ..core.provider import make_provider
 from ..core.sessions import SessionStore, make_title
 from ..core.tools import Tools
@@ -564,6 +565,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
             gate=self._gate,
             allowlist=allowlist,
             max_steps=self.config.max_steps,
+            context_budget=context_budget_for(provider),
             plan_mode=self.config.plan_mode,
         )
         thread = threading.Thread(
