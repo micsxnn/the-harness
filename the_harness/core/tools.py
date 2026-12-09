@@ -67,6 +67,12 @@ class ToolError(Exception):
     pass
 
 
+def _default_protected_paths() -> set[Path]:
+    from ..paths import config_dir  # imported lazily: core stays independent of app packaging
+
+    return {config_dir() / "config.json"}
+
+
 def _leading(line: str) -> str:
     return line[: len(line) - len(line.lstrip())]
 
@@ -307,10 +313,17 @@ _TODO_STATES = ("pending", "in_progress", "completed")
 
 
 class Tools:
-    def __init__(self, workspace: Workspace):
+    def __init__(
+        self,
+        workspace: Workspace,
+        protected_paths: set[Path] | None = None,
+    ):
         self.workspace = workspace
         # Task plan for the current run; the `todo` tool rewrites it whole.
         self.todos: list[dict[str, str]] = []
+        # The agent must not rewrite its own permission settings: a model that could
+        # edit the harness config could grant itself approvals on the next launch.
+        self.protected_paths = protected_paths if protected_paths is not None else _default_protected_paths()
 
     # --------------------------------------------------------------- schemas
     def schemas(self) -> list[dict[str, Any]]:
@@ -518,8 +531,13 @@ class Tools:
             body += f"\n… restam {len(lines) - start - len(chunk)} linhas …"
         return header + body
 
+    def _guard_protected(self, target: Path) -> None:
+        if target in self.protected_paths:
+            raise ToolError("arquivo protegido do harness: o agente não pode alterá-lo")
+
     def _tool_write(self, path: str, content: str) -> str:
         target = self.workspace.resolve(path)
+        self._guard_protected(target)
         if target == self.workspace.root:
             raise ToolError("não é possível sobrescrever a pasta do workspace")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -534,6 +552,7 @@ class Tools:
         replace_all: bool = False,
     ) -> str:
         target = self.workspace.resolve(path)
+        self._guard_protected(target)
         if not target.is_file():
             raise ToolError(f"arquivo não encontrado: {path}")
         if not old_string:

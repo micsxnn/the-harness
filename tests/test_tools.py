@@ -147,6 +147,17 @@ class ToolsTest(unittest.TestCase):
     def test_todo_is_not_dangerous(self) -> None:
         self.assertNotIn("todo", DANGEROUS_TOOLS)
 
+    def test_agent_cannot_rewrite_the_harness_config(self) -> None:
+        config = self.root / "config.json"
+        self.tools.protected_paths = {config}
+        config.write_text("{}", encoding="utf-8")
+        with self.assertRaises(ToolError):
+            self.tools.run(
+                "edit",
+                {"path": "config.json", "old_string": "{", "new_string": "["},
+            )
+        self.assertEqual(config.read_text(), "{}")
+
     def test_sandbox_blocks_escape(self) -> None:
         outside = Path(self._tmp.name).parent / "escape.txt"
         with self.assertRaises(ToolError):
