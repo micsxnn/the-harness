@@ -96,7 +96,8 @@ the_harness/
   core/
     provider.py   OpenAI-compatible and native Anthropic SSE clients (stdlib only)
     agent.py      agent loop, approvals, cancellation
-    tools.py      sandboxed file/shell/web tools
+    tools.py      sandboxed file/shell/web tools, task plan (todo)
+    context.py    three-tier compaction, self-calibrating token estimate
     sessions.py   JSON session store
     workspace.py  path sandbox
   ui/
@@ -112,7 +113,9 @@ The UI never touches the network or the filesystem directly: the agent runs in a
 ## Security model
 
 - File tools are confined to the selected workspace; `..` and symlinks that escape it are rejected.
-- `write`, `edit`, `bash` and `webfetch` go through the approval mode.
+- `write`, `edit`, `bash` and `webfetch` go through the approval mode. "Always allow" remembers the program of a simple command (`bash:git`), never a chain; a compound command runs without asking only when every segment is already trusted.
+- Destructive commands (`rm -rf` of the root or home, `mkfs`, disk writes, fork bombs, `shutdown`) are refused in every mode, before any approval.
+- The agent cannot rewrite its own `config.json`.
 - API keys live in `~/.config/the-harness/config.json` (mode `0600`). They are never written to session files or logs.
 - Sessions live in `~/.local/share/the-harness/sessions/`.
 - No telemetry, no remote update check, no network access except the provider and explicit `webfetch` calls.
