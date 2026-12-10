@@ -23,6 +23,7 @@ APPROVAL_OPTIONS = [
     ("full", "Acesso total"),
 ]
 THEMES = [("system", "Sistema"), ("light", "Claro"), ("dark", "Escuro")]
+PROVIDER_KINDS = [("", "Compatível com OpenAI"), ("anthropic", "Anthropic nativa")]
 
 
 class SettingsWindow(Gtk.Window):
@@ -213,7 +214,7 @@ class SettingsWindow(Gtk.Window):
         card.append(
             self._row(
                 "Provedor ativo",
-                "Qualquer API compatível com OpenAI: OpenAI, OpenRouter, Groq, Ollama, LM Studio…",
+                "Qualquer API compatível com OpenAI — ou a API nativa da Anthropic.",
                 self.provider_dropdown,
             )
         )
@@ -222,6 +223,27 @@ class SettingsWindow(Gtk.Window):
         card.append(box)
         box, self.url_entry = self._field("Base URL", "Ex.: https://api.openai.com/v1")
         card.append(box)
+
+        self.kind_dropdown = Gtk.DropDown.new_from_strings(
+            [label for _value, label in PROVIDER_KINDS]
+        )
+        card.append(
+            self._row(
+                "Tipo de API",
+                "Anthropic nativa fala Messages/SSE com tools; os demais usam o formato OpenAI.",
+                self.kind_dropdown,
+            )
+        )
+
+        self.budget_spin = Gtk.SpinButton.new_with_range(0, 1000, 10)
+        self.budget_spin.set_tooltip_text("0 usa o padrão do app (60k tokens)")
+        card.append(
+            self._row(
+                "Orçamento de contexto",
+                "Em milhares de tokens. 0 usa o padrão do app (60k).",
+                self.budget_spin,
+            )
+        )
 
         box, self.key_entry = self._field(
             "API key", "Fica salva só neste computador, em ~/.config/the-harness (0600)."
@@ -364,6 +386,15 @@ class SettingsWindow(Gtk.Window):
         self._provider_id = provider_id
         self.name_entry.set_text(provider.get("name") or provider_id)
         self.url_entry.set_text(provider.get("base_url") or "")
+        kind = str(provider.get("kind") or "")
+        self.kind_dropdown.set_selected(
+            1 if kind == "anthropic" else 0
+        )
+        try:
+            budget = int(provider.get("context_budget") or 0)
+        except (TypeError, ValueError):
+            budget = 0
+        self.budget_spin.set_value(max(0, budget // 1000))
         self.key_entry.set_text(provider.get("api_key") or "")
         self.model_entry.set_text(
             self.config.active_model if provider_id == self.config.data.get("active_provider") else (
@@ -374,10 +405,14 @@ class SettingsWindow(Gtk.Window):
         self.models_box.set_visible(False)
 
     def _collect_provider(self) -> dict[str, Any]:
+        index = self.kind_dropdown.get_selected()
+        kind = PROVIDER_KINDS[index][0] if 0 <= index < len(PROVIDER_KINDS) else ""
         return {
             "name": self.name_entry.get_text().strip() or (self._provider_id or "Provedor"),
             "base_url": self.url_entry.get_text().strip(),
             "api_key": self.key_entry.get_text().strip(),
+            "kind": kind,
+            "context_budget": int(self.budget_spin.get_value()) * 1000,
             "models": [self.model_entry.get_text().strip()] if self.model_entry.get_text().strip() else [],
         }
 
@@ -408,7 +443,8 @@ class SettingsWindow(Gtk.Window):
         self.status_label.set_text("Buscando modelos…")
         base_url = self.url_entry.get_text().strip()
         key = self.key_entry.get_text().strip()
-        kind = str((self.config.provider(self._provider_id) or {}).get("kind") or "")
+        index = self.kind_dropdown.get_selected()
+        kind = PROVIDER_KINDS[index][0] if 0 <= index < len(PROVIDER_KINDS) else ""
         thread = threading.Thread(target=self._fetch_worker, args=(base_url, key, kind), daemon=True)
         thread.start()
 

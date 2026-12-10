@@ -170,7 +170,8 @@ class Agent:
             if pruned:
                 self.emit({"type": "context_compacted", "pruned": pruned})
             wire = self._wire_from(history)
-            if not summarized and self._summarizable(history):
+            oversized = estimate_tokens(history, self.estimator.chars_per_token) > budget
+            if not summarized and oversized and self._summarizable(history):
                 summary_wire = self._summarize_history(history)
                 if summary_wire is not None:
                     wire = self._wire_from(summary_wire)

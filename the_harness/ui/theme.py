@@ -226,6 +226,8 @@ searchentry image {{ color: {p['tertiary']}; }}
 }}
 .composer-placeholder {{ color: {p['tertiary']}; font-size: 14px; }}
 .composer-hint {{ font-size: 10px; color: {p['secondary']}; }}
+.usage-hint {{ font-variant-numeric: tabular-nums; }}
+.usage-warn {{ color: {p['warning']}; }}
 .send-button {{
     min-width: 32px; min-height: 32px;
     border-radius: 999px; border: none;
@@ -269,6 +271,33 @@ searchentry image {{ color: {p['tertiary']}; }}
 .tool-status-ok {{ color: {p['success']}; }}
 .tool-status-err {{ color: {p['danger']}; }}
 .tool-chevron {{ color: {p['tertiary']}; }}
+
+.plan-card {{
+    background: {p['code']};
+    border: 1px solid {p['border']};
+    border-radius: 12px;
+    padding: 9px 12px;
+}}
+.plan-title {{
+    font-size: 10px; font-weight: 600;
+    letter-spacing: 0.6px; color: {p['tertiary']};
+}}
+.plan-count {{ font-size: 10px; color: {p['secondary']}; }}
+.plan-item-label {{ font-size: 12px; color: {p['text']}; }}
+.plan-item image {{ color: {p['tertiary']}; }}
+.plan-item-active image {{ color: {p['accent']}; }}
+.plan-item-done image {{ color: {p['success']}; }}
+.plan-item-done label {{ color: {p['tertiary']}; }}
+.plan-more {{ font-size: 10px; color: {p['tertiary']}; }}
+
+.context-notice {{
+    background: {p['field']};
+    border: 1px solid {p['border']};
+    border-radius: 10px;
+    padding: 8px 12px;
+}}
+.context-title {{ font-size: 11.5px; font-weight: 600; color: {p['secondary']}; }}
+.context-notice image {{ color: {p['tertiary']}; }}
 
 .approval-card {{
     background: {p['warning_soft']};

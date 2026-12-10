@@ -14,6 +14,7 @@ from .icons import icon
 from .widgets import (
     ApprovalCard,
     AssistantMessage,
+    ContextNotice,
     ErrorBanner,
     ToolCard,
     UserBubble,
@@ -39,6 +40,7 @@ class ChatView(Gtk.Box):
         self._assistant: AssistantMessage | None = None
         self._tools: dict[str, ToolCard] = {}
         self._empty_visible = False
+        self._notice: ContextNotice | None = None
 
         self.scrolled = Gtk.ScrolledWindow()
         self.scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -67,6 +69,7 @@ class ChatView(Gtk.Box):
         self._assistant = None
         self._tools.clear()
         self._empty_visible = False
+        self._notice = None
 
     def scroll_bottom(self) -> None:
         adjustment = self.scrolled.get_vadjustment()
@@ -274,4 +277,17 @@ class ChatView(Gtk.Box):
 
     def error(self, message: str) -> None:
         self.column.append(ErrorBanner(message))
+        self.scroll_bottom()
+
+    def context_notice(self, title: str, detail: str = "") -> None:
+        """Add or update the context note; repeated events of the same kind update it."""
+        if (
+            self._notice is not None
+            and self._notice.get_parent() is self.column
+            and self._notice.title_text == title
+        ):
+            self._notice.update(title, detail)
+        else:
+            self._notice = ContextNotice(title, detail)
+            self.column.append(self._notice)
         self.scroll_bottom()

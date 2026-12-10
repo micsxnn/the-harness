@@ -222,6 +222,9 @@ class ToolsTest(unittest.TestCase):
             "rm -fr ~",
             "rm -rf /*",
             "ls && rm -rf $HOME",
+            "cd / && rm -rf *",
+            "cd ~ && rm -rf ./*",
+            "cd $HOME; rm -rf .*",
             "mkfs.ext4 /dev/sda1",
             "dd if=/dev/zero of=/dev/sda bs=1M",
             "echo x > /dev/sda",
@@ -233,7 +236,7 @@ class ToolsTest(unittest.TestCase):
                     self.tools.run("bash", {"command": command})
 
     def test_ordinary_commands_are_not_blocked(self) -> None:
-        for command in ["rm -rf build", "git status 2>&1", "pytest -q", "dd if=a.img of=b.img"]:
+        for command in ["rm -rf build", "rm -rf *", "git status 2>&1", "pytest -q", "dd if=a.img of=b.img"]:
             with self.subTest(command=command):
                 self.assertIsNone(blocked_reason("bash", {"command": command}))
 

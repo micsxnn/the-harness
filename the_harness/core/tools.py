@@ -47,6 +47,11 @@ DANGEROUS_TOOLS = {"write", "edit", "bash", "webfetch"}
 # Commands refused even in "full" mode: they wipe the disk, the home or the machine.
 _ROOT_TARGETS = {"/", "/*", "~", "~/", "~/*", "$HOME", "$HOME/*", "${HOME}", "${HOME}/*"}
 _RM_RE = re.compile(r"\brm\s+([^;&|()`\n]*)")
+# `rm -rf *` is harmless in a project folder but wipes everything after `cd /` or `cd ~`.
+_ROOT_STAR = {"*", "./*", ".*"}
+_ROOT_CD_RE = re.compile(
+    r"(?:^|[;&|]\s*)cd\s+(?:/|~|\$HOME|\$\{HOME\})(?=\s|$|[;&|])"
+)
 _DISK_RE = re.compile(r"\bof=/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)|>\s*/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)")
 _COMMAND_START = r"(?:^|[;&|(`\n]|\$\()\s*(?:sudo\s+)?"
 _MKFS_RE = re.compile(_COMMAND_START + r"mkfs(?:\.\w+)?\b")
@@ -148,7 +153,11 @@ def blocked_reason(name: str, arguments: str | dict[str, Any] | None) -> str | N
     for match in _RM_RE.finditer(command):
         tokens = [token.strip("'\"") for token in match.group(1).split()]
         recursive = any(re.match(r"-[a-zA-Z]*[rR]", token) or token == "--recursive" for token in tokens)
-        if recursive and any(token in _ROOT_TARGETS for token in tokens):
+        root_target = any(token in _ROOT_TARGETS for token in tokens)
+        root_star = any(token in _ROOT_STAR for token in tokens) and bool(
+            _ROOT_CD_RE.search(command[: match.start()])
+        )
+        if recursive and (root_target or root_star):
             return "remoção recursiva da raiz ou da pasta pessoal"
     if _MKFS_RE.search(command):
         return "formatação de disco (mkfs)"

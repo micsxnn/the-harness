@@ -9,6 +9,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gtk
 
+from ..core.context import format_usage
 from .icons import icon
 
 APPROVAL_LABELS = {
@@ -71,6 +72,15 @@ class Composer(Gtk.Box):
         hint.set_xalign(0.0)
         hint.set_hexpand(True)
         footer.append(hint)
+
+        self.usage_label = Gtk.Label(label="")
+        self.usage_label.add_css_class("composer-hint")
+        self.usage_label.add_css_class("usage-hint")
+        self.usage_label.set_tooltip_text(
+            "Contexto enviado na última chamada, comparado ao orçamento do provedor"
+        )
+        self.usage_label.set_visible(False)
+        footer.append(self.usage_label)
 
         self.plan_button = Gtk.ToggleButton(label="Plano")
         self.plan_button.add_css_class("pill")
@@ -139,6 +149,20 @@ class Composer(Gtk.Box):
         self._plan = bool(plan)
         if self.plan_button.get_active() != self._plan:
             self.plan_button.set_active(self._plan)
+
+    def set_usage(self, used: int, budget: int) -> None:
+        label, warn = format_usage(used, budget)
+        self.usage_label.set_text(label)
+        self.usage_label.set_visible(bool(label))
+        if warn:
+            self.usage_label.add_css_class("usage-warn")
+        else:
+            self.usage_label.remove_css_class("usage-warn")
+
+    def clear_usage(self) -> None:
+        self.usage_label.set_text("")
+        self.usage_label.set_visible(False)
+        self.usage_label.remove_css_class("usage-warn")
 
     def _on_plan_toggled(self, button: Gtk.ToggleButton) -> None:
         plan = button.get_active()

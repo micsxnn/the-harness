@@ -18,6 +18,7 @@ from gi.repository import Adw, GLib, Gtk, Pango
 from ..config import Config
 from ..core.agent import Agent, ApprovalGate
 from ..core.context import context_budget_for
+from ..core.plan import plan_from_arguments, plan_from_messages
 from ..core.provider import make_provider
 from ..core.sessions import SessionStore, make_title
 from ..core.tools import Tools
@@ -25,6 +26,7 @@ from ..core.workspace import Workspace, WorkspaceError
 from .chat import ChatView
 from .composer import Composer
 from .icons import icon
+from .plan import PlanPanel
 from .settings import SettingsWindow
 from .sidebar import Sidebar
 from .widgets import icon_button
@@ -44,6 +46,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self._queue: queue.Queue[dict[str, Any]] = queue.Queue()
         self._allowlists: dict[str, set[str]] = {}
         self._settings_window: SettingsWindow | None = None
+        self._context_budget = context_budget_for(config.active_provider)
+        self._last_usage = 0
 
         width = int(config.data.get("window_width") or 1240)
         height = int(config.data.get("window_height") or 800)
@@ -167,6 +171,9 @@ class HarnessWindow(Gtk.ApplicationWindow):
         composer_wrap.set_margin_bottom(16)
         composer_wrap.set_margin_start(18)
         composer_wrap.set_margin_end(18)
+        self.plan_panel = PlanPanel()
+        self.plan_panel.set_margin_bottom(8)
+        composer_wrap.append(self.plan_panel)
         self.composer = Composer(
             on_send=self.send,
             on_stop=self.stop,
@@ -228,6 +235,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
             self.chat.render_session(self._session)
         else:
             self.chat.show_empty(self._has_provider())
+        self.plan_panel.set_plan(plan_from_messages(self._session.get("messages") or []))
+        self._context_budget = context_budget_for(self._active_provider())
         self._update_header()
         self._refresh_sidebar()
 
@@ -263,6 +272,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self._session = session
         self.config.data["last_session"] = session["id"]
         self.config.save()
+        self.plan_panel.clear()
+        self.composer.clear_usage()
         self.chat.show_empty(self._has_provider())
         self._update_header()
         self._refresh_sidebar()
@@ -403,6 +414,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self.composer.set_approval(self.config.approval)
         self.composer.set_plan(self.config.plan_mode)
         self.sidebar.set_workspace(str(self.config.workspace))
+        self._context_budget = context_budget_for(self._active_provider())
         self._update_header()
         if self._session is not None and not self._session.get("messages"):
             self.chat.show_empty(self._has_provider())
@@ -546,6 +558,11 @@ class HarnessWindow(Gtk.ApplicationWindow):
         session["workspace"] = str(workspace.root)
         self.store.save(session)
 
+        self._context_budget = context_budget_for(provider)
+        self._last_usage = 0
+        self.plan_panel.clear()
+        self.composer.clear_usage()
+
         self.chat.append_user(text, timestamp)
         self.chat.begin_run()
         self._update_header()
@@ -611,6 +628,34 @@ class HarnessWindow(Gtk.ApplicationWindow):
             # Grava a cada ferramenta concluída: um crash perde no máximo o passo atual.
             if self._session is not None:
                 self.store.save(self._session)
+            if event.get("name") == "todo":
+                self.plan_panel.set_plan(plan_from_arguments(event.get("arguments")))
+        elif kind == "usage":
+            usage = event.get("usage") or {}
+            used = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+            if used:
+                self._last_usage = used
+                self.composer.set_usage(used, self._context_budget)
+        elif kind == "context_compacted":
+            pruned = int(event.get("pruned") or 0)
+            noun = "saída de ferramenta encurtada" if pruned == 1 else "saídas de ferramenta encurtadas"
+            detail = f"{pruned} {noun} para caber no orçamento." if pruned else ""
+            self.chat.context_notice("Contexto compactado", detail)
+        elif kind == "context_summarized":
+            self.chat.context_notice(
+                "Histórico resumido",
+                "A parte antiga da conversa virou um resumo nesta chamada. "
+                "O histórico salvo continua completo.",
+            )
+        elif kind == "context_retry":
+            budget = int(event.get("budget") or 0)
+            if budget:
+                self._context_budget = budget
+                self.composer.set_usage(self._last_usage, budget)
+            self.chat.context_notice(
+                "Orçamento reduzido",
+                "O provedor recusou o tamanho do contexto; tentando de novo com um limite menor.",
+            )
         elif kind == "approval_request":
             call = event.get("call") or {}
             call_id = str(call.get("id") or "")

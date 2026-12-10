@@ -75,6 +75,12 @@ class CompactWireTest(unittest.TestCase):
         self.assertEqual(pruned, 1)
         self.assertEqual(wire[4]["content"], "b" * 20_000)  # b was not needed to get under budget
 
+    def test_stops_pruning_with_the_calibrated_ratio(self) -> None:
+        history = big_history("abcd")
+        wire, pruned = compact_wire(history, budget_tokens=8_000, chars_per_token=8.0)
+        self.assertEqual(pruned, 1)
+        self.assertEqual(wire[4]["content"], "b" * 20_000)
+
 
 class FakeProvider:
     model = "fake-model"

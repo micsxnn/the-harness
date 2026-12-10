@@ -275,6 +275,37 @@ class ApprovalCard(Gtk.Box):
         self._on_decision(decision)
 
 
+class ContextNotice(Gtk.Box):
+    """Quiet inline note when the wire copy was compacted or summarized."""
+
+    def __init__(self, title: str, detail: str = ""):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.add_css_class("context-notice")
+        image = icon("info", 15)
+        image.set_valign(Gtk.Align.START)
+        self.append(image)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        text.set_hexpand(True)
+        self.title = Gtk.Label(label=title)
+        self.title.add_css_class("context-title")
+        self.title.set_xalign(0.0)
+        text.append(self.title)
+        self.detail = Gtk.Label(label=detail)
+        self.detail.add_css_class("settings-hint")
+        self.detail.set_xalign(0.0)
+        self.detail.set_wrap(True)
+        self.detail.set_visible(bool(detail))
+        text.append(self.detail)
+        self.append(text)
+        self.title_text = title
+
+    def update(self, title: str, detail: str = "") -> None:
+        self.title_text = title
+        self.title.set_text(title)
+        self.detail.set_text(detail)
+        self.detail.set_visible(bool(detail))
+
+
 class ErrorBanner(Gtk.Box):
     def __init__(self, message: str):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)

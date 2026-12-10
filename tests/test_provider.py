@@ -321,6 +321,33 @@ class AnthropicProviderTest(unittest.TestCase):
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu-1", "content": "conteudo"}]},
         )
 
+    def test_merges_adjacent_same_role_messages(self) -> None:
+        provider = AnthropicProvider(self.base, "key", "claude-test")
+        provider.stream(
+            [
+                {"role": "user", "content": "leia"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"id": "t1", "type": "function", "function": {"name": "read", "arguments": '{"path": "a"}'}},
+                        {"id": "t2", "type": "function", "function": {"name": "read", "arguments": '{"path": "b"}'}},
+                    ],
+                },
+                {"role": "tool", "tool_call_id": "t1", "content": "A"},
+                {"role": "tool", "tool_call_id": "t2", "content": "B"},
+                {"role": "assistant", "content": "ok"},
+                {"role": "user", "content": "continue"},
+            ]
+        )
+        messages = self.payload()["messages"]
+        roles = [message["role"] for message in messages]
+        self.assertTrue(all(a != b for a, b in zip(roles, roles[1:])), roles)
+        results = messages[2]["content"]
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0]["tool_use_id"], "t1")
+        self.assertEqual(results[1]["tool_use_id"], "t2")
+
     def test_api_key_uses_x_api_key_header(self) -> None:
         provider = AnthropicProvider(self.base, "key", "claude-test")
         headers = provider._headers()

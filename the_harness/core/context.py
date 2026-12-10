@@ -69,6 +69,26 @@ def context_budget_for(provider: dict[str, Any] | None) -> int:
     return value if value >= 1_000 else DEFAULT_CONTEXT_BUDGET
 
 
+def _short_tokens(value: int) -> str:
+    if value >= 1_000:
+        text = f"{value / 1_000:.1f}".rstrip("0").rstrip(".")
+        return text.replace(".", ",") + "k"
+    return str(value)
+
+
+def format_usage(used: int, budget: int) -> tuple[str, bool]:
+    """Label for the context meter and whether it is near the limit.
+
+    `used` is the prompt size the provider reported for the last call; without a
+    measurement (or without a budget) the meter stays hidden.
+    """
+    if used <= 0 or budget <= 0:
+        return "", False
+    percent = round(used * 100 / budget)
+    label = f"{_short_tokens(used)} / {_short_tokens(budget)} · {percent}%"
+    return label, percent >= 80
+
+
 def estimate_tokens(
     messages: list[dict[str, Any]], chars_per_token: float = float(CHARS_PER_TOKEN)
 ) -> int:
@@ -169,6 +189,6 @@ def compact_wire(
             continue
         wire[index] = {**wire[index], "content": _shrink(content)}
         pruned += 1
-        if estimate_tokens(wire) <= budget_tokens:
+        if estimate_tokens(wire, chars_per_token) <= budget_tokens:
             break
     return wire, pruned

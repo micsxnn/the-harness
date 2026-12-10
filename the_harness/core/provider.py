@@ -455,6 +455,28 @@ class AnthropicProvider:
             "input_schema": function.get("parameters") or {"type": "object", "properties": {}},
         }
 
+    @staticmethod
+    def _merge_roles(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Collapse adjacent messages with the same role into one.
+
+        Anthropic requires roles to alternate, but the wire represents every tool
+        result as its own `user` message. Parallel tool calls therefore arrive as
+        `user, user` and are rejected with HTTP 400 unless merged. A user prompt
+        that follows the results (or a summary after the previous user message)
+        merges the same way, with multiple content blocks.
+        """
+        merged: list[dict[str, Any]] = []
+        for message in messages:
+            blocks = message.get("content")
+            if isinstance(blocks, str):
+                blocks = [{"type": "text", "text": blocks}]
+            blocks = list(blocks or [])
+            if merged and merged[-1]["role"] == message["role"]:
+                merged[-1]["content"].extend(blocks)
+            else:
+                merged.append({"role": message["role"], "content": blocks})
+        return merged
+
     def _payload(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
     ) -> dict[str, Any]:
@@ -506,7 +528,7 @@ class AnthropicProvider:
         payload: dict[str, Any] = {
             "model": self.model,
             "max_tokens": self.MAX_TOKENS,
-            "messages": out,
+            "messages": self._merge_roles(out),
             "stream": True,
         }
         system = "\n\n".join(part for part in system_parts if part)

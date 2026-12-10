@@ -243,6 +243,18 @@ class AgentTest(unittest.TestCase):
             any("Resumo do contexto anterior" in str(m.get("content") or "") for m in messages)
         )
 
+    def test_context_is_not_summarized_when_the_wire_fits(self) -> None:
+        provider = SummarizeProvider(limit_chars=10**9)
+        messages = [
+            {"role": "user", "content": "leia os arquivos"},
+            {"role": "assistant", "content": "análise: " + "y" * 5000},
+            {"role": "user", "content": "continue"},
+        ]
+        self.agent_for(provider).run(messages)
+        self.assertEqual(self.done_reason(), "complete")
+        self.assertFalse(provider.saw_summary)
+        self.assertFalse([e for e in self.events if e.get("type") == "context_summarized"])
+
     def test_usage_calibrates_the_token_estimator(self) -> None:
         provider = FakeProvider([Turn(content="pronto", usage={"prompt_tokens": 999_999})])
         agent = self.agent_for(provider)
