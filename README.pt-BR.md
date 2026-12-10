@@ -37,12 +37,15 @@ Ele é propositalmente pequeno e local-first:
 ## Recursos
 
 - **Respostas em streaming** — os tokens chegam conforme são gerados.
-- **Ferramentas reais** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash` e `webfetch`.
+- **Ferramentas reais** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch` e `todo`.
 - **Chamadas de ferramentas transparentes** — cada chamada aparece em um cartão expansível, com a saída completa.
-- **Modos de aprovação** — peça confirmação antes de escrever arquivos, rodar comandos ou buscar URLs; rode tudo automaticamente; ou fique só em leitura.
+- **Níveis de acesso** — peça confirmação antes de escrever arquivos ou rodar comandos, rode tudo automaticamente, ou libere acesso total fora do workspace.
+- **Modo plano** — um botão que mantém o agente só investigando e apresentando um plano numerado.
+- **Plano da tarefa** — a ferramenta `todo` alimenta um checklist fixo acima do composer.
+- **Contexto que dura** — leituras antigas e saídas de ferramentas encolhem em três níveis, com resumo opcional por LLM.
 - **Sessões persistentes** — as sessões ficam no disco, com busca, renomeação e exclusão.
 - **Modo headless** — o mesmo runtime roda no terminal, para scripts e CI.
-- **Qualquer provedor compatível com OpenAI** — OpenAI, OpenRouter, Groq, Ollama, LM Studio e outros.
+- **Qualquer provedor compatível com OpenAI**, além da API nativa de Messages da Anthropic.
 
 ## Instalação
 
@@ -63,11 +66,11 @@ Se o seu sistema não tiver FUSE:
 
 - Linux x86_64 com sessão Wayland ou X11.
 - GTK 4 e libadwaita já vêm embutidos no AppImage.
-- Um provedor com endpoint `/chat/completions` compatível com OpenAI e suporte a tool calling.
+- Um provedor com endpoint `/chat/completions` compatível com OpenAI e suporte a tool calling, ou a API nativa de Messages da Anthropic.
 
 ## Configurar um provedor
 
-Abra **Ajustes** (`Ctrl+,`) → **Provedor**. Há presets para Numes, OpenAI, OpenRouter, Groq, Ollama e LM Studio; qualquer endpoint compatível funciona.
+Abra **Ajustes** (`Ctrl+,`) → **Provedor**. Há presets para Numes, OpenAI, OpenRouter, Anthropic (API nativa), Groq, Ollama e LM Studio; qualquer endpoint compatível funciona.
 
 | Campo | Exemplo |
 | --- | --- |
@@ -81,11 +84,12 @@ Use **“Buscar modelos”** para listar os modelos expostos pelo endpoint. Sele
 
 - **Enter** envia, **Shift+Enter** insere uma quebra de linha.
 - **Ctrl+N** nova sessão, **Ctrl+,** ajustes, **Ctrl+B** barra lateral, **Ctrl+L** foca o compositor, **Esc** interrompe a execução.
-- A pílula do compositor alterna o modo de aprovação:
+- A pílula do compositor alterna o nível de acesso:
   - **Aprovar** — pede confirmação antes de `write`, `edit`, `bash` e `webfetch`;
   - **Automático** — executa tudo sem pedir;
-  - **Só leitura** — bloqueia todas as ferramentas que alteram arquivos.
-- O botão de workspace, na parte inferior da barra lateral, escolhe a pasta que o agente pode tocar. Os caminhos ficam restritos a ela.
+  - **Acesso total** — executa tudo sem pedir e pode tocar caminhos fora do workspace.
+- O botão **Plano** no compositor desliga `write`, `edit`, `bash` e `webfetch`: o agente investiga e propõe um plano numerado, então espera sua liberação.
+- O botão de workspace, na parte inferior da barra lateral, escolhe a pasta que o agente pode tocar. Fora do **Acesso total**, os caminhos ficam restritos a ela.
 
 ## Modo headless
 
