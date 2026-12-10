@@ -45,6 +45,7 @@ class SettingsWindow(Gtk.Window):
         self.add_css_class("settings-page")
 
         header = Gtk.HeaderBar()
+        header.set_show_title_buttons(False)
         header.set_title_widget(Gtk.Label(label="Ajustes"))
         close = Gtk.Button()
         close.set_child(icon("x", 15))
@@ -130,6 +131,23 @@ class SettingsWindow(Gtk.Window):
             note.set_wrap(True)
             box.append(note)
         return box, entry
+
+    def _block(self, label: str, hint: str | None, control: Gtk.Widget) -> Gtk.Box:
+        """Vertical field for a non-entry control, matching the text-field rows."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        box.add_css_class("settings-row")
+        title = Gtk.Label(label=label)
+        title.add_css_class("settings-label")
+        title.set_xalign(0.0)
+        box.append(title)
+        box.append(control)
+        if hint:
+            note = Gtk.Label(label=hint)
+            note.add_css_class("settings-hint")
+            note.set_xalign(0.0)
+            note.set_wrap(True)
+            box.append(note)
+        return box
 
     def _build_appearance(self, page: Gtk.Box) -> None:
         card = self._section(page, "Aparência")
@@ -227,20 +245,22 @@ class SettingsWindow(Gtk.Window):
         self.kind_dropdown = Gtk.DropDown.new_from_strings(
             [label for _value, label in PROVIDER_KINDS]
         )
+        self.kind_dropdown.set_hexpand(True)
         card.append(
-            self._row(
+            self._block(
                 "Tipo de API",
-                "Anthropic nativa fala Messages/SSE com tools; os demais usam o formato OpenAI.",
+                "Anthropic usa a API nativa; os demais, o formato OpenAI.",
                 self.kind_dropdown,
             )
         )
 
         self.budget_spin = Gtk.SpinButton.new_with_range(0, 1000, 10)
+        self.budget_spin.set_halign(Gtk.Align.START)
         self.budget_spin.set_tooltip_text("0 usa o padrão do app (60k tokens)")
         card.append(
-            self._row(
+            self._block(
                 "Orçamento de contexto",
-                "Em milhares de tokens. 0 usa o padrão do app (60k).",
+                "Em milhares de tokens. 0 = padrão (60k).",
                 self.budget_spin,
             )
         )

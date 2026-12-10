@@ -226,8 +226,18 @@ searchentry image {{ color: {p['tertiary']}; }}
 }}
 .composer-placeholder {{ color: {p['tertiary']}; font-size: 14px; }}
 .composer-hint {{ font-size: 10px; color: {p['secondary']}; }}
-.usage-hint {{ font-variant-numeric: tabular-nums; }}
-.usage-warn {{ color: {p['warning']}; }}
+.usage-hint {{
+    font-variant-numeric: tabular-nums;
+    background: {p['field']};
+    border: 1px solid {p['border']};
+    border-radius: 999px;
+    padding: 1px 8px;
+}}
+.usage-warn {{
+    background: {p['warning_soft']};
+    border-color: {p['warning_border']};
+    color: {p['warning']};
+}}
 .send-button {{
     min-width: 32px; min-height: 32px;
     border-radius: 999px; border: none;
