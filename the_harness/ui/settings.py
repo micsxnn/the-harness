@@ -13,16 +13,17 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Pango
 
 from ..config import Config
-from ..core.provider import OpenAICompatibleProvider, ProviderError
+from ..core.provider import ProviderError, make_provider
 from ..version import APP_REPO, APP_VERSION
 from .icons import icon
 from .widgets import app_icon_image, pill
 APPROVAL_OPTIONS = [
     ("ask", "Perguntar quando necessário"),
     ("auto", "Automático"),
-    ("readonly", "Somente leitura"),
+    ("full", "Acesso total"),
 ]
 THEMES = [("system", "Sistema"), ("light", "Claro"), ("dark", "Escuro")]
+PROVIDER_KINDS = [("", "Compatível com OpenAI"), ("anthropic", "Anthropic nativa")]
 
 
 class SettingsWindow(Gtk.Window):
@@ -44,9 +45,13 @@ class SettingsWindow(Gtk.Window):
         self.add_css_class("settings-page")
 
         header = Gtk.HeaderBar()
+        header.set_show_title_buttons(False)
         header.set_title_widget(Gtk.Label(label="Ajustes"))
         close = Gtk.Button()
-        close.set_child(icon("x", 15))
+        close.set_has_frame(False)
+        close.set_margin_end(3)
+        close.set_margin_top(1)
+        close.set_child(icon("x", 15, "white"))
         close.add_css_class("icon-button")
         close.connect("clicked", lambda _b: self.close())
         header.pack_end(close)
@@ -71,7 +76,6 @@ class SettingsWindow(Gtk.Window):
         clamp.set_child(page)
         self._toast_overlay = overlay
 
-        self._build_appearance(page)
         self._build_agent(page)
         self._build_provider(page)
         self._build_about(page)
@@ -130,6 +134,23 @@ class SettingsWindow(Gtk.Window):
             box.append(note)
         return box, entry
 
+    def _block(self, label: str, hint: str | None, control: Gtk.Widget) -> Gtk.Box:
+        """Vertical field for a non-entry control, matching the text-field rows."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        box.add_css_class("settings-row")
+        title = Gtk.Label(label=label)
+        title.add_css_class("settings-label")
+        title.set_xalign(0.0)
+        box.append(title)
+        box.append(control)
+        if hint:
+            note = Gtk.Label(label=hint)
+            note.add_css_class("settings-hint")
+            note.set_xalign(0.0)
+            note.set_wrap(True)
+            box.append(note)
+        return box
+
     def _build_appearance(self, page: Gtk.Box) -> None:
         card = self._section(page, "Aparência")
         segmented = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -161,9 +182,22 @@ class SettingsWindow(Gtk.Window):
         self.approval_dropdown.connect("notify::selected", self._on_approval)
         card.append(
             self._row(
-                "Aprovação de ferramentas",
-                "Decide quando o agente pode escrever, rodar comandos e buscar URLs.",
+                "Nível de acesso",
+                "Decide quando o agente pode escrever, rodar comandos e buscar URLs. "
+                "Acesso total também libera arquivos fora da pasta de trabalho.",
                 self.approval_dropdown,
+            )
+        )
+
+        self.plan_switch = Gtk.Switch()
+        self.plan_switch.set_valign(Gtk.Align.CENTER)
+        self.plan_switch.set_active(self.config.plan_mode)
+        self.plan_switch.connect("notify::active", self._on_plan)
+        card.append(
+            self._row(
+                "Modo plano",
+                "O agente só investiga e propõe um plano, sem alterar arquivos nem rodar comandos.",
+                self.plan_switch,
             )
         )
 
@@ -174,8 +208,8 @@ class SettingsWindow(Gtk.Window):
 
         self.workspace_value = Gtk.Label(label=self._compact_path(str(self.config.workspace)))
         self.workspace_value.add_css_class("readonly-field")
-        self.workspace_value.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-        self.workspace_value.set_max_width_chars(40)
+        self.workspace_value.set_ellipsize(Pango.EllipsizeMode.START)
+        self.workspace_value.set_max_width_chars(48)
         self.workspace_value.set_xalign(0.0)
         self.workspace_value.set_hexpand(True)
         self.workspace_value.set_tooltip_text(str(self.config.workspace))
@@ -185,7 +219,13 @@ class SettingsWindow(Gtk.Window):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row.append(self.workspace_value)
         row.append(choose)
-        card.append(self._row("Workspace", "Todas as ferramentas ficam presas a esta pasta.", row))
+        card.append(
+            self._row(
+                "Workspace",
+                "Pasta de trabalho do agente. Fora do modo Acesso total, as ferramentas ficam presas a ela.",
+                row,
+            )
+        )
 
     def _build_provider(self, page: Gtk.Box) -> None:
         card = self._section(page, "Provedor")
@@ -194,7 +234,7 @@ class SettingsWindow(Gtk.Window):
         card.append(
             self._row(
                 "Provedor ativo",
-                "Qualquer API compatível com OpenAI: OpenAI, OpenRouter, Groq, Ollama, LM Studio…",
+                "Qualquer API compatível com OpenAI — ou a API nativa da Anthropic.",
                 self.provider_dropdown,
             )
         )
@@ -203,6 +243,30 @@ class SettingsWindow(Gtk.Window):
         card.append(box)
         box, self.url_entry = self._field("Base URL", "Ex.: https://api.openai.com/v1")
         card.append(box)
+
+        self.kind_dropdown = Gtk.DropDown.new_from_strings(
+            [label for _value, label in PROVIDER_KINDS]
+        )
+        self.kind_dropdown.set_hexpand(True)
+        card.append(
+            self._block(
+                "Tipo de API",
+                "Anthropic usa a API nativa; os demais, o formato OpenAI.",
+                self.kind_dropdown,
+            )
+        )
+
+        self.budget_spin = Gtk.SpinButton.new_with_range(0, 1000, 10)
+        self.budget_spin.set_hexpand(True)
+        self.budget_spin.set_halign(Gtk.Align.FILL)
+        self.budget_spin.set_tooltip_text("0 usa o padrão do app (60k tokens)")
+        card.append(
+            self._block(
+                "Orçamento de contexto",
+                "Em milhares de tokens. 0 = padrão (60k).",
+                self.budget_spin,
+            )
+        )
 
         box, self.key_entry = self._field(
             "API key", "Fica salva só neste computador, em ~/.config/the-harness (0600)."
@@ -290,6 +354,11 @@ class SettingsWindow(Gtk.Window):
             self.config.approval = APPROVAL_OPTIONS[index][0]
             self._on_changed()
 
+    def _on_plan(self, switch: Gtk.Switch, _param) -> None:
+        if self.config.plan_mode != switch.get_active():
+            self.config.plan_mode = switch.get_active()
+            self._on_changed()
+
     def _on_steps(self, spin: Gtk.SpinButton) -> None:
         self.config.data["max_steps"] = int(spin.get_value())
         self.config.save()
@@ -340,6 +409,15 @@ class SettingsWindow(Gtk.Window):
         self._provider_id = provider_id
         self.name_entry.set_text(provider.get("name") or provider_id)
         self.url_entry.set_text(provider.get("base_url") or "")
+        kind = str(provider.get("kind") or "")
+        self.kind_dropdown.set_selected(
+            1 if kind == "anthropic" else 0
+        )
+        try:
+            budget = int(provider.get("context_budget") or 0)
+        except (TypeError, ValueError):
+            budget = 0
+        self.budget_spin.set_value(max(0, budget // 1000))
         self.key_entry.set_text(provider.get("api_key") or "")
         self.model_entry.set_text(
             self.config.active_model if provider_id == self.config.data.get("active_provider") else (
@@ -350,10 +428,14 @@ class SettingsWindow(Gtk.Window):
         self.models_box.set_visible(False)
 
     def _collect_provider(self) -> dict[str, Any]:
+        index = self.kind_dropdown.get_selected()
+        kind = PROVIDER_KINDS[index][0] if 0 <= index < len(PROVIDER_KINDS) else ""
         return {
             "name": self.name_entry.get_text().strip() or (self._provider_id or "Provedor"),
             "base_url": self.url_entry.get_text().strip(),
             "api_key": self.key_entry.get_text().strip(),
+            "kind": kind,
+            "context_budget": int(self.budget_spin.get_value()) * 1000,
             "models": [self.model_entry.get_text().strip()] if self.model_entry.get_text().strip() else [],
         }
 
@@ -384,12 +466,14 @@ class SettingsWindow(Gtk.Window):
         self.status_label.set_text("Buscando modelos…")
         base_url = self.url_entry.get_text().strip()
         key = self.key_entry.get_text().strip()
-        thread = threading.Thread(target=self._fetch_worker, args=(base_url, key), daemon=True)
+        index = self.kind_dropdown.get_selected()
+        kind = PROVIDER_KINDS[index][0] if 0 <= index < len(PROVIDER_KINDS) else ""
+        thread = threading.Thread(target=self._fetch_worker, args=(base_url, key, kind), daemon=True)
         thread.start()
 
-    def _fetch_worker(self, base_url: str, key: str) -> None:
+    def _fetch_worker(self, base_url: str, key: str, kind: str = "") -> None:
         try:
-            provider = OpenAICompatibleProvider(base_url, key, "")
+            provider = make_provider({"kind": kind, "base_url": base_url, "api_key": key}, "")
             models = provider.list_models()
             GLib.idle_add(self._models_ready, models, None)
         except ProviderError as exc:

@@ -18,6 +18,9 @@ if [ ! -x "$PYI" ]; then
     .build-venv/bin/pip install pyinstaller >/dev/null
 fi
 
+echo "› renderizando ícones…"
+python3 scripts/render_icons.py >/dev/null
+
 echo "› PyInstaller…"
 rm -rf dist/the-harness
 "$PYI" --noconfirm --clean --onedir --windowed \
@@ -55,6 +58,7 @@ cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
+export GTK_THEME="Adwaita:dark"
 export LD_LIBRARY_PATH="$HERE/usr/bin/_internal:${LD_LIBRARY_PATH:-}"
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export GSETTINGS_SCHEMA_DIR="$HERE/usr/bin/_internal/share/glib-2.0/schemas:${GSETTINGS_SCHEMA_DIR:-}"

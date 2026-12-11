@@ -10,6 +10,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, Pango
 
+from ..version import APP_VERSION
 from .icons import icon
 from .widgets import app_mark, format_when, section_label
 
@@ -48,7 +49,7 @@ class Sidebar(Gtk.Box):
         name.set_xalign(0.0)
         name.set_hexpand(True)
         brand.append(name)
-        version = Gtk.Label(label="0.1")
+        version = Gtk.Label(label=APP_VERSION)
         version.add_css_class("badge")
         brand.append(version)
         self.append(brand)
@@ -106,7 +107,7 @@ class Sidebar(Gtk.Box):
         self.workspace_button.set_hexpand(True)
         self.workspace_button.set_tooltip_text("Escolher workspace")
         inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        inner.append(icon("folder", 15))
+        inner.append(icon("folder", 15, "secondary"))
         self.workspace_label = Gtk.Label(label="workspace")
         self.workspace_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.workspace_label.set_max_width_chars(22)
@@ -120,7 +121,7 @@ class Sidebar(Gtk.Box):
     @staticmethod
     def _new_content() -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        box.append(icon("plus", 14))
+        box.append(icon("plus", 14, "white"))
         label = Gtk.Label(label="Nova sessão")
         box.append(label)
         return box
@@ -176,7 +177,7 @@ class Sidebar(Gtk.Box):
         if item["id"] == self._active_id:
             row.add_css_class("selected")
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        image = icon("message-square", 14)
+        image = icon("message-square", 14, "secondary")
         image.set_valign(Gtk.Align.CENTER)
         box.append(image)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)

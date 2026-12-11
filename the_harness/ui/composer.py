@@ -1,4 +1,4 @@
-"""The message composer: multiline entry, send/stop and approval mode."""
+"""The message composer: multiline entry, send/stop, plan toggle and access mode."""
 
 from __future__ import annotations
 
@@ -9,14 +9,15 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gtk
 
+from ..core.context import format_usage
 from .icons import icon
 
 APPROVAL_LABELS = {
     "ask": "Aprovar",
     "auto": "Automático",
-    "readonly": "Só leitura",
+    "full": "Acesso total",
 }
-APPROVAL_ORDER = ["ask", "auto", "readonly"]
+APPROVAL_ORDER = ["ask", "auto", "full"]
 
 
 class Composer(Gtk.Box):
@@ -26,13 +27,17 @@ class Composer(Gtk.Box):
         on_stop: Callable[[], None],
         on_approval_change: Callable[[str], None],
         approval: str = "ask",
+        on_plan_change: Callable[[bool], None] | None = None,
+        plan: bool = False,
     ):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._on_send = on_send
         self._on_stop = on_stop
         self._on_approval_change = on_approval_change
+        self._on_plan_change = on_plan_change or (lambda _plan: None)
         self._running = False
         self._approval = approval
+        self._plan = plan
 
         frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         frame.add_css_class("composer-frame")
@@ -68,9 +73,36 @@ class Composer(Gtk.Box):
         hint.set_hexpand(True)
         footer.append(hint)
 
+        self.usage_label = Gtk.Label(label="")
+        self.usage_label.add_css_class("composer-hint")
+        self.usage_label.add_css_class("usage-hint")
+        self.usage_label.set_tooltip_text(
+            "Contexto enviado na última chamada, comparado ao orçamento do provedor"
+        )
+        self.usage_icon = icon("alert-circle", 11, "warning")
+        self.usage_icon.set_visible(False)
+        self.usage_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.usage_box.add_css_class("usage-box")
+        self.usage_box.append(self.usage_icon)
+        self.usage_box.append(self.usage_label)
+        self.usage_box.set_visible(False)
+        footer.append(self.usage_box)
+
+        self.plan_button = Gtk.ToggleButton(label="Plano")
+        self.plan_button.add_css_class("pill")
+        self.plan_button.set_tooltip_text(
+            "Modo plano: o agente só investiga e propõe um plano, sem alterar nada"
+        )
+        self.plan_button.set_active(self._plan)
+        self.plan_button.connect("toggled", self._on_plan_toggled)
+        footer.append(self.plan_button)
+
         self.approval_button = Gtk.Button()
         self.approval_button.add_css_class("pill")
-        self.approval_button.set_tooltip_text("Mudar o modo de aprovação de ferramentas")
+        self.approval_button.set_tooltip_text(
+            "Nível de acesso: Aprovar pergunta antes de alterar arquivos ou rodar comandos; "
+            "Automático não pergunta; Acesso total também libera arquivos fora da pasta de trabalho"
+        )
         self._approval_label = Gtk.Label(label="")
         self.approval_button.set_child(self._approval_label)
         self.approval_button.connect("clicked", self._cycle_approval)
@@ -119,13 +151,41 @@ class Composer(Gtk.Box):
     def _sync_approval(self) -> None:
         self._approval_label.set_text(APPROVAL_LABELS[self._approval])
 
+    def set_plan(self, plan: bool) -> None:
+        self._plan = bool(plan)
+        if self.plan_button.get_active() != self._plan:
+            self.plan_button.set_active(self._plan)
+
+    def set_usage(self, used: int, budget: int) -> None:
+        label, warn = format_usage(used, budget)
+        self.usage_label.set_text(label)
+        self.usage_box.set_visible(bool(label))
+        self.usage_icon.set_visible(warn)
+        if warn:
+            self.usage_label.add_css_class("usage-warn")
+        else:
+            self.usage_label.remove_css_class("usage-warn")
+
+    def clear_usage(self) -> None:
+        self.usage_label.set_text("")
+        self.usage_box.set_visible(False)
+        self.usage_icon.set_visible(False)
+        self.usage_label.remove_css_class("usage-warn")
+
+    def _on_plan_toggled(self, button: Gtk.ToggleButton) -> None:
+        plan = button.get_active()
+        if plan == self._plan:
+            return
+        self._plan = plan
+        self._on_plan_change(plan)
+
     def _sync_send_button(self) -> None:
         if self._running:
-            self.send_button.set_child(icon("square", 12))
+            self.send_button.set_child(icon("square", 12, "white"))
             self.send_button.add_css_class("stop-button")
             self.send_button.set_tooltip_text("Parar (Esc)")
         else:
-            self.send_button.set_child(icon("arrow-up", 16))
+            self.send_button.set_child(icon("arrow-up", 16, "white"))
             self.send_button.remove_css_class("stop-button")
             self.send_button.set_tooltip_text("Enviar (Enter)")
 

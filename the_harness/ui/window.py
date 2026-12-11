@@ -13,17 +13,20 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from ..config import Config
 from ..core.agent import Agent, ApprovalGate
-from ..core.provider import OpenAICompatibleProvider
+from ..core.context import context_budget_for
+from ..core.plan import plan_from_arguments, plan_from_messages
+from ..core.provider import make_provider
 from ..core.sessions import SessionStore, make_title
 from ..core.tools import Tools
 from ..core.workspace import Workspace, WorkspaceError
 from .chat import ChatView
 from .composer import Composer
 from .icons import icon
+from .plan import PlanPanel
 from .settings import SettingsWindow
 from .sidebar import Sidebar
 from .widgets import icon_button
@@ -43,6 +46,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self._queue: queue.Queue[dict[str, Any]] = queue.Queue()
         self._allowlists: dict[str, set[str]] = {}
         self._settings_window: SettingsWindow | None = None
+        self._context_budget = context_budget_for(config.active_provider)
+        self._last_usage = 0
 
         width = int(config.data.get("window_width") or 1240)
         height = int(config.data.get("window_height") or 800)
@@ -68,7 +73,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
         traffic = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         traffic.set_valign(Gtk.Align.CENTER)
-        traffic.set_margin_end(6)
+        traffic.set_margin_start(8)
+        traffic.set_margin_end(10)
         traffic.append(self._traffic_light("close", "Fechar", "x", self.close))
         traffic.append(self._traffic_light("minimize", "Minimizar", "minus", self.minimize))
         traffic.append(
@@ -104,7 +110,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self.model_button.add_css_class("pill")
         self.model_button.set_tooltip_text("Trocar provedor e modelo")
         model_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        model_box.append(icon("cpu", 13))
+        model_box.append(icon("cpu", 13, "secondary"))
         self.model_label = Gtk.Label(label="Modelo")
         self.model_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.model_label.set_max_width_chars(34)
@@ -120,15 +126,23 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
         self.set_titlebar(header)
 
-    def _traffic_light(self, css: str, tooltip: str, icon_name: str, action) -> Gtk.Button:
-        button = Gtk.Button()
-        button.add_css_class("traffic-light")
-        button.add_css_class(css)
-        button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text(tooltip)
-        button.set_child(icon(icon_name, 7))
-        button.connect("clicked", lambda _b: action())
-        return button
+    def _traffic_light(self, css: str, tooltip: str, icon_name: str, action) -> Gtk.Box:
+        dot = Gtk.Box()
+        dot.add_css_class("traffic-light")
+        dot.add_css_class(css)
+        dot.set_size_request(13, 13)
+        dot.set_valign(Gtk.Align.CENTER)
+        dot.set_halign(Gtk.Align.CENTER)
+        dot.set_tooltip_text(tooltip)
+        dot.set_cursor(Gdk.Cursor.new_from_name("pointer"))
+        glyph = icon(icon_name, 8, "white")
+        glyph.set_halign(Gtk.Align.CENTER)
+        glyph.set_valign(Gtk.Align.CENTER)
+        dot.append(glyph)
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_args: action())
+        dot.add_controller(click)
+        return dot
 
     def _build_body(self) -> None:
         self.toast_overlay = Adw.ToastOverlay()
@@ -166,11 +180,16 @@ class HarnessWindow(Gtk.ApplicationWindow):
         composer_wrap.set_margin_bottom(16)
         composer_wrap.set_margin_start(18)
         composer_wrap.set_margin_end(18)
+        self.plan_panel = PlanPanel()
+        self.plan_panel.set_margin_bottom(8)
+        composer_wrap.append(self.plan_panel)
         self.composer = Composer(
             on_send=self.send,
             on_stop=self.stop,
             on_approval_change=self._approval_changed,
             approval=self.config.approval,
+            on_plan_change=self._plan_changed,
+            plan=self.config.plan_mode,
         )
         composer_wrap.append(self.composer)
         composer_clamp.set_child(composer_wrap)
@@ -225,6 +244,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
             self.chat.render_session(self._session)
         else:
             self.chat.show_empty(self._has_provider())
+        self.plan_panel.set_plan(plan_from_messages(self._session.get("messages") or []))
+        self._context_budget = context_budget_for(self._active_provider())
         self._update_header()
         self._refresh_sidebar()
 
@@ -260,6 +281,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self._session = session
         self.config.data["last_session"] = session["id"]
         self.config.save()
+        self.plan_panel.clear()
+        self.composer.clear_usage()
         self.chat.show_empty(self._has_provider())
         self._update_header()
         self._refresh_sidebar()
@@ -398,7 +421,9 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
     def _settings_changed(self) -> None:
         self.composer.set_approval(self.config.approval)
+        self.composer.set_plan(self.config.plan_mode)
         self.sidebar.set_workspace(str(self.config.workspace))
+        self._context_budget = context_budget_for(self._active_provider())
         self._update_header()
         if self._session is not None and not self._session.get("messages"):
             self.chat.show_empty(self._has_provider())
@@ -406,6 +431,9 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
     def _approval_changed(self, mode: str) -> None:
         self.config.approval = mode
+
+    def _plan_changed(self, plan: bool) -> None:
+        self.config.plan_mode = plan
 
     # ------------------------------------------------------------------ model
     def _open_model_popover(self, button: Gtk.Button) -> None:
@@ -471,7 +499,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         if selected:
             row.add_css_class("selected")
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        content.append(icon("cpu", 14))
+        content.append(icon("cpu", 14, "secondary"))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         text.set_hexpand(True)
         title = Gtk.Label(label=model)
@@ -486,7 +514,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         text.append(sub)
         content.append(text)
         if selected:
-            content.append(icon("check", 14))
+            content.append(icon("check", 14, "accent"))
         row.set_child(content)
         row.connect(
             "clicked",
@@ -535,9 +563,14 @@ class HarnessWindow(Gtk.ApplicationWindow):
         session["provider"] = provider.get("id")
         session["provider_name"] = provider.get("name")
         session["model"] = self.config.active_model
-        workspace = Workspace(self._workspace_path())
+        workspace = Workspace(self._workspace_path(), confined=self.config.approval != "full")
         session["workspace"] = str(workspace.root)
         self.store.save(session)
+
+        self._context_budget = context_budget_for(provider)
+        self._last_usage = 0
+        self.plan_panel.clear()
+        self.composer.clear_usage()
 
         self.chat.append_user(text, timestamp)
         self.chat.begin_run()
@@ -550,7 +583,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
         allowlist = self._allowlists.setdefault(session["id"], set())
         agent = Agent(
-            OpenAICompatibleProvider(base, key, self.config.active_model),
+            make_provider(provider, self.config.active_model, key),
             Tools(workspace),
             emit=self._queue.put,
             cancel=self._cancel,
@@ -558,6 +591,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
             gate=self._gate,
             allowlist=allowlist,
             max_steps=self.config.max_steps,
+            context_budget=context_budget_for(provider),
+            plan_mode=self.config.plan_mode,
         )
         thread = threading.Thread(
             target=self._run_agent,
@@ -599,10 +634,45 @@ class HarnessWindow(Gtk.ApplicationWindow):
             self.chat.tool_start(event.get("call") or {})
         elif kind == "tool_end":
             self.chat.tool_end(event)
+            # Grava a cada ferramenta concluída: um crash perde no máximo o passo atual.
+            if self._session is not None:
+                self.store.save(self._session)
+            if event.get("name") == "todo":
+                self.plan_panel.set_plan(plan_from_arguments(event.get("arguments")))
+        elif kind == "usage":
+            usage = event.get("usage") or {}
+            used = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+            if used:
+                self._last_usage = used
+                self.composer.set_usage(used, self._context_budget)
+        elif kind == "context_compacted":
+            pruned = int(event.get("pruned") or 0)
+            noun = "saída de ferramenta encurtada" if pruned == 1 else "saídas de ferramenta encurtadas"
+            detail = f"{pruned} {noun} para caber no orçamento." if pruned else ""
+            self.chat.context_notice("Contexto compactado", detail)
+        elif kind == "context_summarized":
+            self.chat.context_notice(
+                "Histórico resumido",
+                "A parte antiga da conversa virou um resumo nesta chamada. "
+                "O histórico salvo continua completo.",
+            )
+        elif kind == "context_retry":
+            budget = int(event.get("budget") or 0)
+            if budget:
+                self._context_budget = budget
+                self.composer.set_usage(self._last_usage, budget)
+            self.chat.context_notice(
+                "Orçamento reduzido",
+                "O provedor recusou o tamanho do contexto; tentando de novo com um limite menor.",
+            )
         elif kind == "approval_request":
             call = event.get("call") or {}
             call_id = str(call.get("id") or "")
-            self.chat.approval_request(call, lambda decision, cid=call_id: self._gate.resolve(cid, decision))
+            self.chat.approval_request(
+                call,
+                lambda decision, cid=call_id: self._gate.resolve(cid, decision),
+                remember=bool(event.get("remember", True)),
+            )
         elif kind == "error":
             self.chat.error(str(event.get("message") or "Erro inesperado"))
         elif kind == "run_done":

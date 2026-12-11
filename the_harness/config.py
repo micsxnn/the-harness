@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .core.agent import APPROVAL_MODES
 from .paths import config_dir
 
 CONFIG_FILE = "config.json"
@@ -41,9 +42,11 @@ PROVIDER_PRESETS: list[dict[str, Any]] = [
     },
     {
         "id": "anthropic",
-        "name": "Anthropic (via OpenRouter)",
-        "base_url": "https://openrouter.ai/api/v1",
-        "models": ["anthropic/claude-sonnet-4.5"],
+        "name": "Anthropic",
+        "kind": "anthropic",
+        "base_url": "https://api.anthropic.com",
+        "context_budget": 120_000,
+        "models": ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"],
         "api_key": "",
     },
     {
@@ -82,6 +85,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "active_provider": "numes",
     "active_model": "deepseek/deepseek-v4.1-flash:free",
     "approval": "ask",
+    "plan_mode": False,
     "theme": "system",
     "workspace": str(Path.home()),
     "max_steps": 24,
@@ -137,6 +141,23 @@ class Config:
         cfg = cls(data={}, path=target)
         merged = cfg._defaults()
         merged.update(raw if isinstance(raw, dict) else {})
+        # "readonly" was the old name for plan mode; keep those users in the same place.
+        if merged.get("approval") == "readonly":
+            merged["approval"] = "ask"
+            merged["plan_mode"] = True
+        # The Anthropic preset used to point at OpenRouter; it now speaks the native API.
+        for entry in merged.get("providers", []):
+            if (
+                isinstance(entry, dict)
+                and entry.get("id") == "anthropic"
+                and "kind" not in entry
+                and "openrouter.ai" in str(entry.get("base_url") or "")
+            ):
+                entry["kind"] = "anthropic"
+                entry["base_url"] = "https://api.anthropic.com"
+        if merged.get("approval") not in APPROVAL_MODES:
+            merged["approval"] = "ask"
+        merged["plan_mode"] = bool(merged.get("plan_mode"))
         # make sure every built-in provider exists, preserving user edits
         existing = {p.get("id") for p in merged.get("providers", []) if isinstance(p, dict)}
         for preset in PROVIDER_PRESETS:
@@ -232,6 +253,15 @@ class Config:
     @approval.setter
     def approval(self, value: str) -> None:
         self.data["approval"] = value
+        self.save()
+
+    @property
+    def plan_mode(self) -> bool:
+        return bool(self.data.get("plan_mode", False))
+
+    @plan_mode.setter
+    def plan_mode(self, value: bool) -> None:
+        self.data["plan_mode"] = bool(value)
         self.save()
 
     @property

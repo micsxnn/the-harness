@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from ..config import Config
 from ..core.sessions import SessionStore
@@ -31,6 +31,9 @@ class HarnessApplication(Adw.Application):
         if self.window is not None:
             self.window.present()
             return
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            settings.set_property("gtk-theme-name", "Adwaita")
         register_icons()
         config = Config.load()
         theme = ThemeManager(Gdk.Display.get_default())

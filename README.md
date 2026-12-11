@@ -37,12 +37,15 @@ It is deliberately small and local-first:
 ## Features
 
 - **Streaming responses** — tokens arrive as they are generated.
-- **Real tools** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, and `webfetch`.
+- **Real tools** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, and `todo`.
 - **Transparent tool calls** — every tool call is shown in an expandable card with its full output.
-- **Approval modes** — ask before writing files, running commands, or fetching URLs; run everything automatically; or stay read-only.
+- **Access levels** — ask before writing files or running commands, run everything automatically, or allow full access outside the workspace.
+- **Plan mode** — a toggle that keeps the agent to read-only investigation and a numbered plan.
+- **Task plan** — the `todo` tool feeds a pinned checklist above the composer.
+- **Context that holds** — old reads and tool outputs shrink in three tiers, with an optional LLM summary, so long sessions keep working.
 - **Persistent sessions** — sessions live on disk, with search, rename, and delete.
 - **Headless mode** — the same runtime runs in a terminal, for scripts and CI.
-- **Any OpenAI-compatible provider** — OpenAI, OpenRouter, Groq, Ollama, LM Studio, and more.
+- **Any OpenAI-compatible provider**, plus the native Anthropic Messages API.
 
 ## Install
 
@@ -63,11 +66,11 @@ If your system does not have FUSE:
 
 - Linux x86_64 with a Wayland or X11 session.
 - GTK 4 and libadwaita are bundled inside the AppImage.
-- A provider with an OpenAI-compatible `/chat/completions` endpoint and tool calling.
+- A provider with an OpenAI-compatible `/chat/completions` endpoint and tool calling, or the native Anthropic Messages API.
 
 ## Configure a provider
 
-Open **Settings** (`Ctrl+,`) → **Provider**. Presets are included for Numes, OpenAI, OpenRouter, Groq, Ollama, and LM Studio; any compatible endpoint works.
+Open **Settings** (`Ctrl+,`) → **Provider**. Presets are included for Numes, OpenAI, OpenRouter, Anthropic (native API), Groq, Ollama, and LM Studio; any compatible endpoint works.
 
 | Field | Example |
 | --- | --- |
@@ -81,11 +84,13 @@ Use **“Fetch models”** to list the models exposed by the endpoint. Select on
 
 - **Enter** sends, **Shift+Enter** inserts a newline.
 - **Ctrl+N** new session, **Ctrl+,** settings, **Ctrl+B** sidebar, **Ctrl+L** focus the composer, **Esc** stops a run.
-- The composer pill cycles the approval mode:
-  - **Approve** — asks before `write`, `edit`, `bash`, and `webfetch`;
+- **Ctrl+N** new session, **Ctrl+,** settings, **Ctrl+B** sidebar, **Ctrl+L** focus the composer, **Esc** stops a run.
+- The composer pill cycles the access level:
+  - **Ask** — asks before `write`, `edit`, `bash`, and `webfetch`;
   - **Automatic** — runs everything without asking;
-  - **Read-only** — blocks all mutating tools.
-- The workspace button at the bottom of the sidebar chooses the folder the agent can touch. Paths are sandboxed to it.
+  - **Full access** — runs everything without asking and may touch paths outside the workspace.
+- The **Plan** toggle in the composer blocks `write`, `edit`, `bash`, and `webfetch`: the agent investigates and proposes a numbered plan, then waits for your go-ahead.
+- The workspace button at the bottom of the sidebar chooses the folder the agent can touch. Outside **Full access**, paths are sandboxed to it.
 
 ## Headless mode
 
@@ -96,7 +101,7 @@ The same agent loop runs in a terminal — useful for scripts and CI:
   --workspace ~/projeto --save
 ```
 
-Flags: `--provider`, `--model`, `--workspace`, `--readonly`, `--save`, `--version`.
+Flags: `--provider`, `--model`, `--workspace`, `--plan` (alias `--readonly`), `--save`, `--version`.
 
 ## Build from source
 
@@ -118,9 +123,10 @@ python3 -m unittest discover -s tests -v
 ```
 the_harness/
   core/
-    provider.py   OpenAI-compatible SSE client (stdlib only)
+    provider.py   OpenAI-compatible and native Anthropic SSE clients (stdlib only)
     agent.py      agent loop, approvals, cancellation
-    tools.py      sandboxed file/shell/web tools
+    tools.py      sandboxed file/shell/web tools, task plan (todo)
+    context.py    three-tier compaction, self-calibrating token estimate
     sessions.py   JSON session store
     workspace.py  path sandbox
   ui/
@@ -136,7 +142,9 @@ The UI never touches the network or the filesystem directly: the agent runs in a
 ## Security model
 
 - File tools are confined to the selected workspace; `..` and symlinks that escape it are rejected.
-- `write`, `edit`, `bash`, and `webfetch` go through the approval mode.
+- `write`, `edit`, `bash`, and `webfetch` go through the access level. "Always allow" remembers the program of a simple command (`bash:git`), never a chain; a compound command runs without asking only when every segment is already trusted.
+- Destructive commands (`rm -rf` of the root or home, `mkfs`, disk writes, fork bombs, `shutdown`) are refused in every mode, before any approval.
+- The agent cannot rewrite its own `config.json`.
 - API keys live in `~/.config/the-harness/config.json` (mode `0600`). They are never written to session files or logs.
 - Sessions live in `~/.local/share/the-harness/sessions/`.
 - No telemetry, no remote update check, no network access except the provider and explicit `webfetch` calls.

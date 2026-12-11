@@ -14,6 +14,7 @@ from .icons import icon
 from .widgets import (
     ApprovalCard,
     AssistantMessage,
+    ContextNotice,
     ErrorBanner,
     ToolCard,
     UserBubble,
@@ -39,6 +40,7 @@ class ChatView(Gtk.Box):
         self._assistant: AssistantMessage | None = None
         self._tools: dict[str, ToolCard] = {}
         self._empty_visible = False
+        self._notice: ContextNotice | None = None
 
         self.scrolled = Gtk.ScrolledWindow()
         self.scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -67,6 +69,7 @@ class ChatView(Gtk.Box):
         self._assistant = None
         self._tools.clear()
         self._empty_visible = False
+        self._notice = None
 
     def scroll_bottom(self) -> None:
         adjustment = self.scrolled.get_vadjustment()
@@ -118,7 +121,7 @@ class ChatView(Gtk.Box):
             inner.set_margin_bottom(12)
             inner.set_margin_start(14)
             inner.set_margin_end(14)
-            key = icon("key-round", 18)
+            key = icon("key-round", 18, "white")
             key.set_valign(Gtk.Align.CENTER)
             inner.append(key)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
@@ -159,7 +162,7 @@ class ChatView(Gtk.Box):
         button.add_css_class("suggestion")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        image = icon(icon_name, 15)
+        image = icon(icon_name, 15, "accent")
         top.append(image)
         label = Gtk.Label(label=title)
         label.add_css_class("suggestion-title")
@@ -262,15 +265,29 @@ class ChatView(Gtk.Box):
             )
         self.scroll_bottom()
 
-    def approval_request(self, call: dict[str, Any], resolve: Callable[[str], None]) -> None:
+    def approval_request(self, call: dict[str, Any], resolve: Callable[[str], None], remember: bool = True) -> None:
         card = ApprovalCard(
             str(call.get("name") or ""),
             call.get("arguments") or "{}",
             resolve,
+            remember=remember,
         )
         self.column.append(card)
         self.scroll_bottom()
 
     def error(self, message: str) -> None:
         self.column.append(ErrorBanner(message))
+        self.scroll_bottom()
+
+    def context_notice(self, title: str, detail: str = "") -> None:
+        """Add or update the context note; repeated events of the same kind update it."""
+        if (
+            self._notice is not None
+            and self._notice.get_parent() is self.column
+            and self._notice.title_text == title
+        ):
+            self._notice.update(title, detail)
+        else:
+            self._notice = ContextNotice(title, detail)
+            self.column.append(self._notice)
         self.scroll_bottom()

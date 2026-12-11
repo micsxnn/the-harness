@@ -6,7 +6,10 @@ import fnmatch
 import json
 import os
 import re
+import shlex
+import signal
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -15,6 +18,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from .errors import Cancelled
 from .workspace import Workspace, WorkspaceError
 
 MAX_OUTPUT = 30_000
@@ -40,9 +44,212 @@ SKIP_DIRS = {
 
 DANGEROUS_TOOLS = {"write", "edit", "bash", "webfetch"}
 
+# Commands refused even in "full" mode: they wipe the disk, the home or the machine.
+_ROOT_TARGETS = {"/", "/*", "~", "~/", "~/*", "$HOME", "$HOME/*", "${HOME}", "${HOME}/*"}
+_RM_RE = re.compile(r"\brm\s+([^;&|()`\n]*)")
+# `rm -rf *` is harmless in a project folder but wipes everything after `cd /` or `cd ~`.
+_ROOT_STAR = {"*", "./*", ".*"}
+_ROOT_CD_RE = re.compile(
+    r"(?:^|[;&|]\s*)cd\s+(?:/|~|\$HOME|\$\{HOME\})(?=\s|$|[;&|])"
+)
+_DISK_RE = re.compile(r"\bof=/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)|>\s*/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)")
+_COMMAND_START = r"(?:^|[;&|(`\n]|\$\()\s*(?:sudo\s+)?"
+_MKFS_RE = re.compile(_COMMAND_START + r"mkfs(?:\.\w+)?\b")
+_POWER_RE = re.compile(_COMMAND_START + r"(?:shutdown|reboot|poweroff|halt)\b")
+FORK_BOMB = ":(){:|:&};:"
+
+# Programs that run other programs: remembering one would approve whatever it runs.
+WRAPPER_PROGRAMS = {
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "exec", "env", "sudo", "su", "doas",
+    "xargs", "nohup", "time", "timeout", "nice", "watch", "ssh", "python", "python3", "node",
+    "perl", "ruby", "php",
+}
+_COMPOUND_RE = re.compile(r"[;&|`<>\n(){}]")
+_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
+
 
 class ToolError(Exception):
     pass
+
+
+def _default_protected_paths() -> set[Path]:
+    from ..paths import config_dir  # imported lazily: core stays independent of app packaging
+
+    return {config_dir() / "config.json"}
+
+
+def _leading(line: str) -> str:
+    return line[: len(line) - len(line.lstrip())]
+
+
+def _reindented(new_lines: list[str], file_lead: str, model_lead: str) -> list[str]:
+    """Rewrite new lines with the file's indentation, keeping the model's relative one.
+
+    In fuzzy mode the model's idea of the file's indentation was wrong, so the first
+    matched line adopts the file's leading whitespace; every other line keeps whatever
+    extra indentation it had on top of the old_string's first line. Blank lines stay
+    blank, and tabs are left untouched.
+    """
+    if "\t" in file_lead or "\t" in model_lead:
+        return list(new_lines)
+    result = []
+    for line in new_lines:
+        if not line.strip():
+            result.append("")
+            continue
+        lead = _leading(line)
+        if lead.strip(" "):
+            result.append(line)  # not plain spaces; keep as written
+            continue
+        relative = max(0, len(lead) - len(model_lead))
+        result.append(file_lead + " " * relative + line[len(lead) :])
+    return result
+
+
+def _fuzzy_replace(text: str, old_string: str, new_string: str, replace_all: bool) -> str | None:
+    """Replace old_string matching lines without leading/trailing whitespace, or None.
+
+    A model often copies code with slightly wrong indentation or stray trailing
+    spaces; per-line trimming still finds the right spot. Requires exactly one match
+    unless replace_all is set.
+    """
+    file_lines = text.split("\n")
+    old_lines = old_string.split("\n")
+    stripped_old = [line.strip() for line in old_lines]
+    norm = [line.strip() for line in file_lines]
+    window = len(stripped_old)
+    matches = [
+        start
+        for start in range(len(norm) - window + 1)
+        if norm[start : start + window] == stripped_old
+    ]
+    if not matches or (len(matches) > 1 and not replace_all):
+        return None
+    new_lines = new_string.split("\n")
+    model_lead = _leading(old_lines[0])
+    for start in reversed(matches):
+        file_lines[start : start + window] = _reindented(
+            new_lines, _leading(file_lines[start]), model_lead
+        )
+    return "\n".join(file_lines)
+
+
+def _arguments(arguments: str | dict[str, Any] | None) -> dict[str, Any]:
+    """Tool arguments as a dict; anything malformed counts as empty."""
+    if isinstance(arguments, dict):
+        return arguments
+    try:
+        value = json.loads(arguments or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def blocked_reason(name: str, arguments: str | dict[str, Any] | None) -> str | None:
+    """Why a command must never run, or None. Only `bash` is checked."""
+    if name != "bash":
+        return None
+    command = str(_arguments(arguments).get("command") or "")
+    for match in _RM_RE.finditer(command):
+        tokens = [token.strip("'\"") for token in match.group(1).split()]
+        recursive = any(re.match(r"-[a-zA-Z]*[rR]", token) or token == "--recursive" for token in tokens)
+        root_target = any(token in _ROOT_TARGETS for token in tokens)
+        root_star = any(token in _ROOT_STAR for token in tokens) and bool(
+            _ROOT_CD_RE.search(command[: match.start()])
+        )
+        if recursive and (root_target or root_star):
+            return "remoção recursiva da raiz ou da pasta pessoal"
+    if _MKFS_RE.search(command):
+        return "formatação de disco (mkfs)"
+    if _DISK_RE.search(command):
+        return "escrita direta em dispositivo de disco"
+    if FORK_BOMB in re.sub(r"\s+", "", command):
+        return "fork bomb"
+    if _POWER_RE.search(command):
+        return "desligar ou reiniciar o computador"
+    return None
+
+
+def split_command(command: str) -> list[str]:
+    """Split a command line into its top-level segments, respecting quotes.
+
+    Chained commands are approved only when every segment is allowed, so the split
+    must survive quoting: `echo 'a && b'` is one segment. Anything the scanner cannot
+    see through safely (subshells, command substitution, here-doc openers) makes the
+    whole line one atomic segment the caller should treat as un-rememberable.
+    """
+    segments: list[str] = []
+    buffer: list[str] = []
+    quote: str | None = None
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            buffer.append(char)
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+            buffer.append(char)
+        elif command.startswith("&&", index) or command.startswith("||", index):
+            segments.append("".join(buffer))
+            buffer = []
+            index += 2
+            continue
+        elif char in ";|\n":
+            segments.append("".join(buffer))
+            buffer = []
+        elif char in "(<`>":
+            return None  # subshell, command substitution or redirection: opaque to approval
+        else:
+            buffer.append(char)
+        index += 1
+    segments.append("".join(buffer))
+    segments = [segment.strip() for segment in segments if segment.strip()]
+    return segments
+
+
+def _simple_key(command: str) -> str | None:
+    simple = re.sub(r"\d*>&\d+", "", command)  # "2>&1" is not a redirect to a file
+    if "$(" in simple or "${" in simple or "`" in simple:
+        return None
+    try:
+        tokens = shlex.split(simple)
+    except ValueError:
+        return None
+    if not tokens or _ASSIGNMENT_RE.match(tokens[0]):
+        return None
+    program = os.path.basename(tokens[0])
+    if program in WRAPPER_PROGRAMS:
+        return None
+    return f"bash:{program}"
+
+
+def permission_keys(name: str, arguments: str | dict[str, Any] | None) -> list[str] | None:
+    """Keys an approval would honor: the tool, or one `bash:<program>` per segment.
+
+    None means "this call can never be auto-allowed": a wrapper program, an
+    assignment, command substitution or nothing scannable at the start.
+    """
+    if name != "bash":
+        return [name]
+    command = str(_arguments(arguments).get("command") or "")
+    command = re.sub(r"\d*>&\d+", "", command)  # "2>&1" is a stream redirect, not a file
+    segments = split_command(command)
+    if not segments:
+        return None
+    keys = [_simple_key(segment) for segment in segments]
+    if any(key is None for key in keys):
+        return None
+    return keys
+
+
+def permission_key(name: str, arguments: str | dict[str, Any] | None) -> str | None:
+    """Single key for a simple invocation; None when there is anything to distrust."""
+    keys = permission_keys(name, arguments)
+    if keys is None or len(keys) != 1:
+        return None
+    return keys[0]
 
 
 def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
@@ -62,6 +269,22 @@ def _is_binary(path: Path) -> bool:
     except OSError:
         return False
     return b"\x00" in chunk
+
+
+def _kill_tree(process: subprocess.Popen) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _drain(process: subprocess.Popen) -> tuple[str, str]:
+    """Collect what the killed process wrote; give up if a stray child still holds the pipes."""
+    try:
+        stdout, stderr = process.communicate(timeout=2)
+    except subprocess.TimeoutExpired:
+        return "", ""
+    return stdout or "", stderr or ""
 
 
 class _HTMLText(HTMLParser):
@@ -95,9 +318,21 @@ class _HTMLText(HTMLParser):
         return value.strip()
 
 
+_TODO_STATES = ("pending", "in_progress", "completed")
+
+
 class Tools:
-    def __init__(self, workspace: Workspace):
+    def __init__(
+        self,
+        workspace: Workspace,
+        protected_paths: set[Path] | None = None,
+    ):
         self.workspace = workspace
+        # Task plan for the current run; the `todo` tool rewrites it whole.
+        self.todos: list[dict[str, str]] = []
+        # The agent must not rewrite its own permission settings: a model that could
+        # edit the harness config could grant itself approvals on the next launch.
+        self.protected_paths = protected_paths if protected_paths is not None else _default_protected_paths()
 
     # --------------------------------------------------------------- schemas
     def schemas(self) -> list[dict[str, Any]]:
@@ -187,16 +422,49 @@ class Tools:
                 {"url": {"type": "string"}},
                 ["url"],
             ),
+            fn(
+                "todo",
+                "Keep the task plan. Send the WHOLE list every time: it replaces the previous one. "
+                "Use it for any task with 3+ steps; the rendered plan survives context compaction.",
+                {
+                    "items": {
+                        "type": "array",
+                        "description": "Full plan. status: pending, in_progress (at most one) or completed.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "content": {"type": "string"},
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["pending", "in_progress", "completed"],
+                                },
+                            },
+                            "required": ["content", "status"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                ["items"],
+            ),
         ]
 
     # ------------------------------------------------------------------ run
-    def run(self, name: str, arguments: str | dict[str, Any] | None) -> str:
+    def run(
+        self,
+        name: str,
+        arguments: str | dict[str, Any] | None,
+        cancel: threading.Event | None = None,
+    ) -> str:
         args = self._parse_args(arguments)
         handler = getattr(self, f"_tool_{name}", None)
         if handler is None:
             raise ToolError(f"ferramenta desconhecida: {name}")
+        reason = blocked_reason(name, args)
+        if reason:
+            raise ToolError(f"comando bloqueado pelo harness: {reason}")
+        extra = {"cancel": cancel} if name == "bash" else {}
         try:
-            return _truncate(handler(**args))
+            return _truncate(handler(**args, **extra))
         except WorkspaceError as exc:
             raise ToolError(str(exc)) from exc
         except TypeError as exc:
@@ -217,6 +485,39 @@ class Tools:
         return value
 
     # --------------------------------------------------------------- tools
+    def _tool_todo(self, items: list[dict[str, Any]]) -> str:
+        """Replace the whole task plan and render it.
+
+        The list lives on the Tools instance, which exists for one run, so a new
+        run starts fresh. The rendered plan comes back as a tool result every
+        call, which keeps the plan in the newest history entries and lets it
+        survive context pruning of older outputs.
+        """
+        if not isinstance(items, list):
+            raise ToolError("items deve ser uma lista")
+        clean: list[dict[str, str]] = []
+        for entry in items:
+            content = str((entry or {}).get("content") or "").strip()
+            status = str((entry or {}).get("status") or "pending")
+            if not content:
+                raise ToolError("cada item precisa de content")
+            if status not in _TODO_STATES:
+                raise ToolError(f"status inválido: {status} (use {', '.join(_TODO_STATES)})")
+            clean.append({"content": content, "status": status})
+        active = [item for item in clean if item["status"] == "in_progress"]
+        if len(active) > 1:
+            raise ToolError(f"só um item pode estar in_progress ({len(active)} recebidos)")
+        self.todos = clean
+        if not clean:
+            return "(plano vazio)"
+        marks = {"pending": "pendente", "in_progress": "em andamento", "completed": "concluído"}
+        lines = ["# Plano da tarefa"]
+        for position, item in enumerate(clean, 1):
+            lines.append(f"{position}. [{marks[item['status']]}] {item['content']}")
+        left = sum(1 for item in clean if item["status"] != "completed")
+        lines.append(f"({left} item(ns) restante(s))")
+        return "\n".join(lines)
+
     def _tool_read(self, path: str, offset: int = 1, limit: int = READ_LIMIT) -> str:
         target = self.workspace.resolve(path)
         if not target.exists() or not target.is_file():
@@ -239,8 +540,13 @@ class Tools:
             body += f"\n… restam {len(lines) - start - len(chunk)} linhas …"
         return header + body
 
+    def _guard_protected(self, target: Path) -> None:
+        if target in self.protected_paths:
+            raise ToolError("arquivo protegido do harness: o agente não pode alterá-lo")
+
     def _tool_write(self, path: str, content: str) -> str:
         target = self.workspace.resolve(path)
+        self._guard_protected(target)
         if target == self.workspace.root:
             raise ToolError("não é possível sobrescrever a pasta do workspace")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -255,21 +561,29 @@ class Tools:
         replace_all: bool = False,
     ) -> str:
         target = self.workspace.resolve(path)
+        self._guard_protected(target)
         if not target.is_file():
             raise ToolError(f"arquivo não encontrado: {path}")
+        if not old_string:
+            raise ToolError("old_string não pode ser vazio")
         text = target.read_text(encoding="utf-8")
         occurrences = text.count(old_string)
-        if occurrences == 0:
-            raise ToolError("old_string não encontrado no arquivo")
-        if occurrences > 1 and not replace_all:
+        if occurrences == 1:
+            updated = text.replace(old_string, new_string, 1)
+        elif occurrences > 1 and replace_all:
+            updated = text.replace(old_string, new_string)
+        elif occurrences > 1:
             raise ToolError(
                 f"old_string aparece {occurrences} vezes; use replace_all ou inclua mais contexto"
             )
-        updated = text.replace(old_string, new_string) if replace_all else text.replace(
-            old_string, new_string, 1
-        )
+        else:
+            # Exact match failed; try again ignoring leading/trailing whitespace per line.
+            fuzzy = _fuzzy_replace(text, old_string, new_string, replace_all)
+            if fuzzy is None:
+                raise ToolError("old_string não encontrado no arquivo")
+            updated = fuzzy
         target.write_text(updated, encoding="utf-8")
-        return f"editado {self.workspace.relative(target)} ({occurrences} ocorrência(s))"
+        return f"editado {self.workspace.relative(target)} ({occurrences or 1} ocorrência(s))"
 
     def _tool_list(self, path: str = ".") -> str:
         target = self.workspace.resolve(path)
@@ -354,31 +668,44 @@ class Tools:
         note = "\n… limite de 200 resultados atingido" if len(results) >= 200 else ""
         return "\n".join(results) + note
 
-    def _tool_bash(self, command: str, timeout: int = 120) -> str:
+    def _tool_bash(self, command: str, timeout: int = 120, cancel: threading.Event | None = None) -> str:
         seconds = max(1, min(int(timeout or 120), 600))
         env = dict(os.environ)
         env.update({"TERM": "dumb", "NO_COLOR": "1", "CLICOLOR": "0", "PAGER": "cat"})
         started = time.monotonic()
-        try:
-            completed = subprocess.run(
-                command,
-                shell=True,
-                cwd=str(self.workspace.root),
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=seconds,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as exc:
-            partial = (exc.stdout or "") + (exc.stderr or "")
-            return f"$ {command}\n(timeout de {seconds}s)\n{_truncate(partial, 10_000)}"
+        # A new session lets us kill the whole tree (shell + children), not just the shell.
+        process = subprocess.Popen(
+            command,
+            shell=True,
+            cwd=str(self.workspace.root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            env=env,
+            start_new_session=True,
+        )
+        deadline = started + seconds
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if cancel is not None and cancel.is_set():
+                    _kill_tree(process)
+                    _drain(process)
+                    raise Cancelled()
+                if time.monotonic() >= deadline:
+                    _kill_tree(process)
+                    stdout, stderr = _drain(process)
+                    partial = (stdout or "") + (stderr or "")
+                    return f"$ {command}\n(timeout de {seconds}s)\n{_truncate(partial, 10_000)}"
         elapsed = time.monotonic() - started
-        output = completed.stdout
-        if completed.stderr:
-            output += ("\n" if output else "") + completed.stderr
+        output = stdout
+        if stderr:
+            output += ("\n" if output else "") + stderr
         output = output.rstrip() or "(sem saída)"
-        return f"$ {command}\nexit {completed.returncode} · {elapsed:.1f}s\n{_truncate(output)}"
+        return f"$ {command}\nexit {process.returncode} · {elapsed:.1f}s\n{_truncate(output)}"
 
     def _tool_webfetch(self, url: str) -> str:
         parsed = urllib.parse.urlparse(url)

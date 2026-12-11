@@ -81,25 +81,22 @@ headerbar {{
     color: {p['text']};
     min-height: 52px;
     padding: 5px 12px;
-    border-bottom: 1px solid {p['border']};
     box-shadow: none;
 }}
 headerbar:backdrop {{ background: {p['chrome']}; }}
 
 .traffic-light {{
     min-width: 13px; min-height: 13px;
-    padding: 0; margin: 0;
     border: none; border-radius: 999px;
     box-shadow: none; background-image: none;
 }}
 .traffic-light.close {{ background-color: #ff5f57; }}
 .traffic-light.minimize {{ background-color: #febc2e; }}
 .traffic-light.maximize {{ background-color: #28c840; }}
-.traffic-light.close:hover {{ background-color: #ff6f68; }}
+.traffic-light.close:hover {{ background-color: #ff726b; }}
 .traffic-light.minimize:hover {{ background-color: #ffc94a; }}
 .traffic-light.maximize:hover {{ background-color: #3ed455; }}
-.traffic-light image {{ opacity: 0; -gtk-icon-size: 7px; color: rgba(0, 0, 0, 0.58); }}
-.traffic-light:hover image {{ opacity: 1; }}
+.traffic-light image {{ opacity: 1; -gtk-icon-size: 8px; color: #ffffff; }}
 
 .title-bar-title {{ font-size: 13px; font-weight: 600; letter-spacing: -0.1px; }}
 .title-bar-sub {{ font-size: 10.5px; color: {p['secondary']}; }}
@@ -115,8 +112,8 @@ headerbar:backdrop {{ background: {p['chrome']}; }}
 .icon-button image {{ color: inherit; }}
 
 .pill {{
-    background: {p['field']};
-    border: 1px solid {p['border']};
+    background: {p['hover']};
+    border: none;
     border-radius: 999px;
     padding: 4px 10px;
     font-size: 11px;
@@ -126,10 +123,13 @@ headerbar:backdrop {{ background: {p['chrome']}; }}
 .pill:hover {{ background: {p['hover']}; color: {p['text']}; }}
 .pill label {{ font-size: 11px; }}
 .pill image {{ color: {p['secondary']}; }}
+.pill:checked {{
+    background: {p['accent_soft']};
+    color: {p['accent']};
+}}
 
 .sidebar {{
     background: {p['sidebar']};
-    border-right: 1px solid {p['border']};
 }}
 .brand-name {{ font-size: 13.5px; font-weight: 700; letter-spacing: -0.2px; }}
 .section-label {{
@@ -145,7 +145,6 @@ headerbar:backdrop {{ background: {p['chrome']}; }}
 .sidebar-row.selected .sidebar-sub {{ color: {p['secondary']}; }}
 .sidebar-row.selected image {{ color: {p['accent']}; }}
 .sidebar-footer {{
-    border-top: 1px solid {p['border']};
     padding: 10px 8px;
 }}
 .workspace-pill {{
@@ -158,14 +157,14 @@ headerbar:backdrop {{ background: {p['chrome']}; }}
 
 searchentry, entry {{
     background: {p['field']};
-    border: 1px solid {p['border']};
+    border: none;
     border-radius: 8px;
     padding: 5px 9px;
     color: {p['text']};
     box-shadow: none;
     caret-color: {p['accent']};
 }}
-searchentry:focus-within, entry:focus {{ border-color: {p['accent']}; }}
+searchentry:focus-within, entry:focus {{ box-shadow: 0 0 0 2px {p['accent_border']}; }}
 searchentry image {{ color: {p['tertiary']}; }}
 
 .content {{ background: {p['content']}; }}
@@ -179,7 +178,7 @@ searchentry image {{ color: {p['tertiary']}; }}
 }}
 .msg-user label {{ color: #ffffff; font-size: 13.5px; }}
 .role-label {{ font-size: 11px; font-weight: 600; color: {p['secondary']}; }}
-.msg-time {{ font-size: 10px; color: {p['tertiary']}; }}
+.msg-time {{ font-size: 10px; color: {p['secondary']}; }}
 .assistant-body {{ font-size: 14px; color: {p['text']}; }}
 .assistant-body:selected {{ background: {p['accent_soft']}; }}
 .app-mark {{
@@ -197,23 +196,23 @@ searchentry image {{ color: {p['tertiary']}; }}
 .empty-sub {{ font-size: 13.5px; color: {p['secondary']}; }}
 .suggestion {{
     background: {p['card']};
-    border: 1px solid {p['border']};
+    border: none;
     border-radius: 12px;
     padding: 13px 15px;
     box-shadow: none; background-image: none;
 }}
-.suggestion:hover {{ border-color: {p['accent_border']}; background: {p['accent_soft']}; }}
+.suggestion:hover {{ background: {p['accent_soft']}; }}
 .suggestion-title {{ font-size: 12.5px; font-weight: 600; color: {p['text']}; }}
 .suggestion-sub {{ font-size: 12px; color: {p['secondary']}; }}
 .suggestion image {{ color: {p['accent']}; }}
 
 .composer-frame {{
     background: {p['field']};
-    border: 1px solid {p['border']};
+    border: none;
     border-radius: 16px;
     padding: 10px 12px 8px 12px;
 }}
-.composer-frame:focus-within {{ border-color: {p['accent_border']}; }}
+.composer-frame:focus-within {{ box-shadow: 0 0 0 2px {p['accent_border']}; }}
 .composer textview, .composer textview text {{
     background: transparent;
     color: {p['text']};
@@ -221,6 +220,8 @@ searchentry image {{ color: {p['tertiary']}; }}
 }}
 .composer-placeholder {{ color: {p['tertiary']}; font-size: 14px; }}
 .composer-hint {{ font-size: 10px; color: {p['secondary']}; }}
+.usage-hint {{ font-variant-numeric: tabular-nums; }}
+.usage-warn {{ color: {p['warning']}; }}
 .send-button {{
     min-width: 32px; min-height: 32px;
     border-radius: 999px; border: none;
@@ -235,13 +236,11 @@ searchentry image {{ color: {p['tertiary']}; }}
 
 .card {{
     background: {p['card']};
-    border: 1px solid {p['border']};
-    border-radius: 12px;
+    border-radius: 14px;
 }}
 .tool-card {{
     background: {p['code']};
-    border: 1px solid {p['border']};
-    border-radius: 12px;
+    border-radius: 14px;
 }}
 .tool-header {{
     padding: 7px 10px;
@@ -253,9 +252,8 @@ searchentry image {{ color: {p['tertiary']}; }}
 .tool-name {{ font-family: "JetBrains Mono", "SF Mono", monospace; font-size: 11px; font-weight: 600; color: {p['text']}; }}
 .tool-summary {{ font-size: 11.5px; color: {p['secondary']}; }}
 .tool-output {{
-    background: {p['content']};
-    border-top: 1px solid {p['border']};
-    border-radius: 0 0 12px 12px;
+    background: {p['window']};
+    border-radius: 0 0 14px 14px;
     padding: 9px 12px;
     font-family: "JetBrains Mono", "SF Mono", monospace;
     font-size: 11px;
@@ -265,10 +263,37 @@ searchentry image {{ color: {p['tertiary']}; }}
 .tool-status-err {{ color: {p['danger']}; }}
 .tool-chevron {{ color: {p['tertiary']}; }}
 
+.plan-card {{
+    background: {p['card']};
+    border: none;
+    border-radius: 14px;
+    padding: 9px 12px;
+}}
+.plan-title {{
+    font-size: 10px; font-weight: 600;
+    letter-spacing: 0.6px; color: {p['tertiary']};
+}}
+.plan-count {{ font-size: 10px; color: {p['secondary']}; }}
+.plan-item-label {{ font-size: 12px; color: {p['text']}; }}
+.plan-item image {{ color: {p['tertiary']}; }}
+.plan-item-active image {{ color: {p['accent']}; }}
+.plan-item-done image {{ color: {p['success']}; }}
+.plan-item-done label {{ color: {p['tertiary']}; text-decoration-line: line-through; }}
+.plan-more {{ font-size: 10px; color: {p['tertiary']}; }}
+
+.context-notice {{
+    background: {p['field']};
+    border: none;
+    border-radius: 12px;
+    padding: 8px 12px;
+}}
+.context-title {{ font-size: 11.5px; font-weight: 600; color: {p['secondary']}; }}
+.context-notice image {{ color: {p['tertiary']}; }}
+
 .approval-card {{
     background: {p['warning_soft']};
-    border: 1px solid {p['warning_border']};
-    border-radius: 12px;
+    border: none;
+    border-radius: 14px;
     padding: 12px;
 }}
 .approval-title {{ font-size: 12.5px; font-weight: 600; color: {p['text']}; }}
@@ -290,30 +315,28 @@ searchentry image {{ color: {p['tertiary']}; }}
 .primary-button:hover {{ background: {p['accent_hover']}; }}
 .primary-button label {{ color: #ffffff; font-weight: 600; }}
 .secondary-button {{
-    background: {p['field']}; color: {p['text']};
-    border: 1px solid {p['border']}; border-radius: 8px;
+    background: {p['hover']}; color: {p['text']};
+    border: none; border-radius: 8px;
     padding: 6px 12px; font-size: 12px;
     box-shadow: none; background-image: none;
 }}
 .secondary-button:hover {{ background: {p['hover']}; }}
 .danger-button {{
-    background: {p['danger_soft']}; color: {p['danger']};
+    background: {p['danger_soft']}; color: #ff6b61;
     border: none; border-radius: 8px;
     padding: 6px 12px; font-size: 12px; font-weight: 600;
     box-shadow: none; background-image: none;
 }}
-.danger-button label {{ color: {p['danger']}; font-weight: 600; }}
+.danger-button label {{ color: #ff6b61; font-weight: 600; }}
 .danger-button:hover {{ background: {p['danger']}; }}
 .danger-button:hover label {{ color: #ffffff; }}
 
 .code-card {{
     background: {p['code']};
-    border: 1px solid {p['border']};
     border-radius: 10px;
 }}
 .code-head {{
     padding: 4px 10px;
-    border-bottom: 1px solid {p['border']};
     font-size: 10px; color: {p['tertiary']};
 }}
 .code-head label {{ font-size: 10px; color: {p['tertiary']}; }}
@@ -328,16 +351,15 @@ searchentry image {{ color: {p['tertiary']}; }}
 .settings-page {{ background: {p['window']}; }}
 .settings-card {{
     background: {p['card']};
-    border: 1px solid {p['border']};
-    border-radius: 12px;
+    border-radius: 14px;
     padding: 2px 0;
 }}
 .settings-row {{ padding: 10px 14px; }}
 .settings-label {{ font-size: 12.5px; font-weight: 500; color: {p['text']}; }}
-.settings-hint {{ font-size: 10.5px; color: {p['tertiary']}; }}
+.settings-hint {{ font-size: 10.5px; color: #c0c0cb; }}
 .readonly-field {{
     background: {p['field']};
-    border: 1px solid {p['border']};
+    border: none;
     border-radius: 8px;
     padding: 6px 9px;
     font-size: 12px;
@@ -349,7 +371,7 @@ searchentry image {{ color: {p['tertiary']}; }}
 }}
 .segmented {{
     background: {p['field']};
-    border: 1px solid {p['border']};
+    border: none;
     border-radius: 8px;
     padding: 2px;
 }}
@@ -365,23 +387,24 @@ searchentry image {{ color: {p['tertiary']}; }}
 
 dropdown > button {{
     background: {p['field']};
-    border: 1px solid {p['border']};
+    border: none;
     border-radius: 8px;
     box-shadow: none; background-image: none;
     color: {p['text']};
 }}
 spinbutton {{
     background: {p['field']};
-    border: 1px solid {p['border']};
+    border: none;
     border-radius: 8px;
     color: {p['text']};
 }}
-spinbutton button {{ background: transparent; box-shadow: none; }}
+spinbutton button {{ background: transparent; box-shadow: none; color: {p['text']}; }}
+spinbutton button:hover {{ background: {p['hover']}; }}
 
 popover > contents {{
     background: {p['card']};
-    border: 1px solid {p['border']};
-    border-radius: 12px;
+    border: none;
+    border-radius: 14px;
     box-shadow: 0 12px 32px {p['shadow']};
     padding: 6px;
 }}
@@ -391,6 +414,23 @@ popover > contents {{
 .menu-sub {{ font-size: 10px; color: {p['tertiary']}; }}
 .menu-row.selected {{ background: {p['accent_soft']}; }}
 .menu-row.selected .menu-title {{ color: {p['accent']}; }}
+
+button:focus-visible {{
+    outline: none;
+    box-shadow: 0 0 0 2px {p['accent_border']};
+}}
+button:focus:not(:focus-visible) {{ outline: none; box-shadow: none; }}
+
+button {{
+    border: none;
+    outline: none;
+    box-shadow: none;
+    background-image: none;
+}}
+button:focus,
+button:focus:not(:focus-visible) {{
+    outline: none;
+}}
 
 scrollbar {{ background: transparent; }}
 scrollbar slider {{
@@ -404,8 +444,8 @@ separator {{ background: {p['border']}; min-height: 1px; }}
 
 .error-banner {{
     background: {p['danger_soft']};
-    border: 1px solid {p['danger']};
-    border-radius: 10px;
+    border: none;
+    border-radius: 12px;
     padding: 9px 12px;
 }}
 .error-banner label {{ color: {p['danger']}; font-size: 12px; }}
@@ -433,19 +473,14 @@ class ThemeManager:
         self.manager.connect("notify::dark", self._on_dark_changed)
         self.mode = "system"
 
-    def apply(self, mode: str) -> None:
-        self.mode = mode
-        if mode == "light":
-            self.manager.set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
-        elif mode == "dark":
-            self.manager.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
-        else:
-            self.manager.set_color_scheme(Adw.ColorScheme.DEFAULT)
+    def apply(self, mode: str = "dark") -> None:
+        # The app ships its own dark identity; the desktop theme never leaks in.
+        self.mode = "dark"
+        self.manager.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         self._reload()
 
     def _on_dark_changed(self, *_args) -> None:
-        if self.mode == "system":
-            self._reload()
+        self._reload()
 
     def _reload(self) -> None:
-        self.provider.load_from_data(build_css(self.manager.get_dark()))
+        self.provider.load_from_data(build_css(True))

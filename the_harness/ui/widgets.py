@@ -12,7 +12,7 @@ from gi.repository import Gtk, Pango
 
 from ..core.tools import tool_icon, tool_summary
 from ..paths import resource_path
-from .icons import icon
+from .icons import icon, set_icon
 from .markdown import MarkdownView
 
 
@@ -23,7 +23,8 @@ def icon_button(
     on_click: Callable | None = None,
 ) -> Gtk.Button:
     button = Gtk.Button()
-    button.set_child(icon(name, size))
+    button.set_has_frame(False)
+    button.set_child(icon(name, size, "white"))
     button.add_css_class("icon-button")
     if tooltip:
         button.set_tooltip_text(tooltip)
@@ -44,7 +45,7 @@ def pill(text: str, icon_name: str | None = None, on_click: Callable | None = No
     button.add_css_class("pill")
     box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     if icon_name:
-        box.append(icon(icon_name, 13))
+        box.append(icon(icon_name, 13, "white"))
     label = Gtk.Label(label=text)
     label.set_ellipsize(Pango.EllipsizeMode.END)
     box.append(label)
@@ -73,7 +74,7 @@ def app_mark(size: int = 20) -> Gtk.Widget:
     box.set_size_request(size, size)
     box.set_valign(Gtk.Align.CENTER)
     box.add_css_class("app-mark")
-    image = icon("sparkles", max(11, int(size * 0.58)))
+    image = icon("sparkles", max(11, int(size * 0.58)), "white")
     image.set_halign(Gtk.Align.CENTER)
     image.set_valign(Gtk.Align.CENTER)
     box.append(image)
@@ -152,7 +153,7 @@ class ToolCard(Gtk.Box):
         header = Gtk.Button()
         header.add_css_class("tool-header")
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        icon_image = icon(tool_icon(name), 16)
+        icon_image = icon(tool_icon(name), 16, "secondary")
         icon_image.set_valign(Gtk.Align.CENTER)
         row.append(icon_image)
         title = Gtk.Label(label=name)
@@ -164,11 +165,11 @@ class ToolCard(Gtk.Box):
         summary.set_hexpand(True)
         summary.set_xalign(0.0)
         row.append(summary)
-        self.status = Gtk.Image.new_from_icon_name("th-loader-circle-symbolic")
+        self.status = icon("loader-circle", 15, "accent")
         self.status.set_pixel_size(15)
         self.status.add_css_class("tool-chevron")
         row.append(self.status)
-        self.chevron = icon("chevron-right", 15)
+        self.chevron = icon("chevron-right", 15, "tertiary")
         self.chevron.add_css_class("tool-chevron")
         row.append(self.chevron)
         header.set_child(row)
@@ -184,15 +185,18 @@ class ToolCard(Gtk.Box):
     def _toggle(self, _button: Gtk.Button) -> None:
         showing = self.revealer.get_reveal_child()
         self.revealer.set_reveal_child(not showing)
-        self.chevron.set_from_icon_name(
-            "th-chevron-down-symbolic" if not showing else "th-chevron-right-symbolic"
+        set_icon(
+            self.chevron,
+            "chevron-down" if not showing else "chevron-right",
+            15,
+            "tertiary",
         )
 
     def set_running(self) -> None:
-        self.status.set_from_icon_name("th-loader-circle-symbolic")
+        set_icon(self.status, "loader-circle", 15, "accent")
 
     def set_output(self, ok: bool, output: str, duration: float = 0.0) -> None:
-        self.status.set_from_icon_name("th-check-symbolic" if ok else "th-alert-circle-symbolic")
+        set_icon(self.status, "check" if ok else "alert-circle", 15, "success" if ok else "danger")
         self.status.remove_css_class("tool-status-ok")
         self.status.remove_css_class("tool-status-err")
         self.status.add_css_class("tool-status-ok" if ok else "tool-status-err")
@@ -211,17 +215,17 @@ class ToolCard(Gtk.Box):
         self.revealer.set_child(label)
         if not ok or self.name == "bash":
             self.revealer.set_reveal_child(True)
-            self.chevron.set_from_icon_name("th-chevron-down-symbolic")
+            set_icon(self.chevron, "chevron-down", 15, "tertiary")
 
 
 class ApprovalCard(Gtk.Box):
-    def __init__(self, name: str, arguments, on_decision: Callable[[str], None]):
+    def __init__(self, name: str, arguments, on_decision: Callable[[str], None], remember: bool = True):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.add_css_class("approval-card")
         self._on_decision = on_decision
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        shield = icon("shield-check", 16)
+        shield = icon("shield-check", 16, "warning")
         head.append(shield)
         title = Gtk.Label(label=f"Permitir {name}?")
         title.add_css_class("approval-title")
@@ -252,6 +256,9 @@ class ApprovalCard(Gtk.Box):
         always = Gtk.Button(label="Sempre permitir")
         always.add_css_class("secondary-button")
         always.connect("clicked", lambda _b: self._choose("always"))
+        if not remember:
+            always.set_sensitive(False)
+            always.set_tooltip_text("Comandos encadeados ou com redirecionamento não podem ser lembrados")
         allow = Gtk.Button(label="Permitir")
         allow.add_css_class("primary-button")
         allow.connect("clicked", lambda _b: self._choose("allow"))
@@ -272,11 +279,42 @@ class ApprovalCard(Gtk.Box):
         self._on_decision(decision)
 
 
+class ContextNotice(Gtk.Box):
+    """Quiet inline note when the wire copy was compacted or summarized."""
+
+    def __init__(self, title: str, detail: str = ""):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.add_css_class("context-notice")
+        image = icon("info", 15, "secondary")
+        image.set_valign(Gtk.Align.START)
+        self.append(image)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        text.set_hexpand(True)
+        self.title = Gtk.Label(label=title)
+        self.title.add_css_class("context-title")
+        self.title.set_xalign(0.0)
+        text.append(self.title)
+        self.detail = Gtk.Label(label=detail)
+        self.detail.add_css_class("settings-hint")
+        self.detail.set_xalign(0.0)
+        self.detail.set_wrap(True)
+        self.detail.set_visible(bool(detail))
+        text.append(self.detail)
+        self.append(text)
+        self.title_text = title
+
+    def update(self, title: str, detail: str = "") -> None:
+        self.title_text = title
+        self.title.set_text(title)
+        self.detail.set_text(detail)
+        self.detail.set_visible(bool(detail))
+
+
 class ErrorBanner(Gtk.Box):
     def __init__(self, message: str):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.add_css_class("error-banner")
-        image = icon("alert-circle", 15)
+        image = icon("alert-circle", 15, "danger")
         self.append(image)
         label = Gtk.Label(label=message)
         label.set_wrap(True)
