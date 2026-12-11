@@ -51,6 +51,12 @@ preferido a toasts: o evento é parte da conversa e precisa ficar registrado.
 
 ## Decisões
 
+- O app tem **identidade escura própria** (`FORCE_DARK`, base Adwaita), sem herdar o tema do
+  desktop (Mint-Y quebrava a recoloração e vazava bordas). A paleta vive em `ui/theme.py`.
+- Ícones Lucide são pré-renderizados em PNG para nove cores em `ui/palette.py` e
+  escalados em runtime; nada depende de símbolo recolhido pelo tema.
+- Botões de janela são três círculos de 13 px, alinhados, com glifos brancos; superfícies
+  usam preenchimento e cantos contínuos, sem contorno de 1 px.
 - O painel lê os argumentos da chamada `todo` (JSON) e mantém só o plano mais
   recente da sessão. Ao reabrir, o último `todo` do histórico é reprocessado.
 - O medidor usa `usage.prompt_tokens` (OpenAI) ou `usage.input_tokens`
