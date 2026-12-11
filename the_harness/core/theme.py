@@ -345,7 +345,10 @@ class ThemeStore:
             return None
         if not isinstance(data, dict):
             return None
-        record = normalize_theme(data)
+        try:
+            record = normalize_theme(data)
+        except ThemeError:
+            return None
         record["id"] = str(data.get("id") or theme_id)
         return record
 

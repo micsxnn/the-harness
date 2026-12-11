@@ -71,6 +71,13 @@ class ThemeStoreTest(unittest.TestCase):
         self.assertEqual(self.store.load(first["id"])["name"], "Mario")
         self.assertEqual(len(self.store.list()), 2)
 
+    def test_load_ignores_a_corrupt_theme_file(self) -> None:
+        saved = self.store.save({"name": "Quebrado"})
+        (self.store.directory / f"{saved['id']}.json").write_text(
+            '{"colors": {"content": "red; } body { display:none"}}', encoding="utf-8"
+        )
+        self.assertIsNone(self.store.load(saved["id"]))
+
     def test_delete_removes_the_file(self) -> None:
         saved = self.store.save({"name": "Zelda"})
         self.assertTrue(self.store.delete(saved["id"]))
