@@ -7,67 +7,29 @@ import gi
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gtk
 
-LIGHT = {
-    "window": "#f2f2f7",
-    "chrome": "#f7f7fa",
-    "sidebar": "#eeeef3",
-    "content": "#ffffff",
-    "card": "#ffffff",
-    "field": "#f4f4f7",
-    "code": "#f7f7f9",
-    "hover": "rgba(0, 0, 0, 0.055)",
-    "active": "rgba(0, 0, 0, 0.09)",
-    "text": "#1d1d1f",
-    "secondary": "#6e6e73",
-    "tertiary": "#8e8e93",
-    "border": "rgba(0, 0, 0, 0.09)",
-    "border_strong": "rgba(0, 0, 0, 0.16)",
-    "accent": "#0a84ff",
-    "accent_hover": "#0071e3",
-    "accent_soft": "rgba(10, 132, 255, 0.10)",
-    "accent_border": "rgba(10, 132, 255, 0.35)",
-    "selection": "rgba(10, 132, 255, 0.10)",
-    "danger": "#ff3b30",
-    "danger_soft": "rgba(255, 59, 48, 0.10)",
-    "success": "#34c759",
-    "warning": "#c77700",
-    "warning_soft": "rgba(255, 159, 10, 0.10)",
-    "warning_border": "rgba(255, 159, 10, 0.35)",
-    "shadow": "rgba(0, 0, 0, 0.14)",
-}
-
-DARK = {
-    "window": "#1c1c1e",
-    "chrome": "#232326",
-    "sidebar": "#212124",
-    "content": "#1c1c1e",
-    "card": "#2c2c2e",
-    "field": "#2a2a2d",
-    "code": "#242427",
-    "hover": "rgba(255, 255, 255, 0.06)",
-    "active": "rgba(255, 255, 255, 0.10)",
-    "text": "#f5f5f7",
-    "secondary": "#a1a1a6",
-    "tertiary": "#8e8e93",
-    "border": "rgba(255, 255, 255, 0.10)",
-    "border_strong": "rgba(255, 255, 255, 0.18)",
-    "accent": "#0a84ff",
-    "accent_hover": "#409cff",
-    "accent_soft": "rgba(10, 132, 255, 0.16)",
-    "accent_border": "rgba(10, 132, 255, 0.45)",
-    "selection": "rgba(10, 132, 255, 0.13)",
-    "danger": "#ff453a",
-    "danger_soft": "rgba(255, 69, 58, 0.14)",
-    "success": "#30d158",
-    "warning": "#ffd60a",
-    "warning_soft": "rgba(255, 214, 10, 0.10)",
-    "warning_border": "rgba(255, 214, 10, 0.35)",
-    "shadow": "rgba(0, 0, 0, 0.45)",
-}
+from ..core.theme import DARK, LIGHT, to_palette  # noqa: F401  (re-exported for callers)
 
 
-def build_css(dark: bool) -> str:
-    p = DARK if dark else LIGHT
+def build_css(dark: bool, custom: dict | None = None) -> str:
+    p = to_palette(custom, dark)
+    image = p.get("background_image") or ""
+    if image and not image.startswith(("http://", "https://", "file://")):
+        image = "file://" + image
+    if image:
+        dim = p.get("background_dim") or "0"
+        background = f'linear-gradient(rgba(0, 0, 0, {dim}), rgba(0, 0, 0, {dim})), url("{image}")'
+        content_css = f"""
+.content {{
+    background-color: {p['content']};
+    background-image: {background};
+    background-size: cover;
+    background-position: center;
+}}
+.chat-scroll {{ background: transparent; }}"""
+    else:
+        content_css = f"""
+.content {{ background: {p['content']}; }}
+.chat-scroll {{ background: {p['content']}; }}"""
     return f"""
 window {{
     background: {p['window']};
@@ -167,16 +129,15 @@ searchentry, entry {{
 searchentry:focus-within, entry:focus {{ box-shadow: 0 0 0 2px {p['accent_border']}; }}
 searchentry image {{ color: {p['tertiary']}; }}
 
-.content {{ background: {p['content']}; }}
-.chat-scroll {{ background: {p['content']}; }}
+{content_css}
 
 .msg-user {{
-    background: {p['accent']};
+    background: {p['user_bubble']};
     border-radius: 18px;
     padding: 8px 14px;
-    color: #ffffff;
+    color: {p['user_text']};
 }}
-.msg-user label {{ color: #ffffff; font-size: 13.5px; }}
+.msg-user label {{ color: {p['user_text']}; font-size: 13.5px; }}
 .role-label {{ font-size: 11px; font-weight: 600; color: {p['secondary']}; }}
 .msg-time {{ font-size: 10px; color: {p['secondary']}; }}
 .assistant-body {{ font-size: 14px; color: {p['text']}; }}
@@ -457,14 +418,87 @@ separator {{ background: {p['border']}; min-height: 1px; }}
     font-size: 10px; font-weight: 600;
 }}
 
+/* ---------------------------------------------------------------- workspace */
+.workspace-panel {{
+    background: {p['chrome']};
+    border-left: 1px solid {p['border']};
+    min-width: 320px;
+}}
+.panel-header {{
+    background: {p['chrome']};
+    border-bottom: 1px solid {p['border']};
+    padding: 6px 8px;
+}}
+.panel-title {{ font-size: 11px; font-weight: 700; color: {p['secondary']}; letter-spacing: 0.4px; }}
+.panel-tab {{
+    background: transparent; border: none; box-shadow: none;
+    border-radius: 7px; padding: 4px 10px; color: {p['secondary']};
+    font-size: 12px; font-weight: 600;
+}}
+.panel-tab:hover {{ background: {p['hover']}; color: {p['text']}; }}
+.panel-tab:checked {{ background: {p['card']}; color: {p['text']}; }}
+.panel-body {{ background: {p['sidebar']}; }}
+.file-tree {{ background: transparent; color: {p['text']}; font-size: 12.5px; }}
+.file-tree:selected {{ background: {p['accent_soft']}; color: {p['text']}; border-radius: 6px; }}
+.file-path {{ font-size: 11px; color: {p['secondary']}; }}
+.code-view {{
+    background: {p['code']}; color: {p['text']};
+    font-family: "JetBrains Mono", monospace; font-size: 12px;
+    padding: 10px;
+}}
+.preview-frame {{ background: {p['content']}; }}
+.preview-bar {{ background: {p['chrome']}; border-bottom: 1px solid {p['border']}; padding: 5px 7px; }}
+.preview-url {{
+    background: {p['field']}; border: 1px solid {p['border']};
+    border-radius: 7px; padding: 3px 8px; font-size: 11.5px; color: {p['text']};
+}}
+.select-toggle {{ font-size: 11.5px; padding: 3px 9px; border-radius: 7px; }}
+.select-toggle:checked {{ background: {p['accent_soft']}; color: {p['accent']}; }}
+.selection-bar {{
+    background: {p['accent_soft']};
+    border-top: 1px solid {p['accent_border']};
+    padding: 7px 9px;
+}}
+.selection-count {{ font-size: 11.5px; color: {p['text']}; font-weight: 600; }}
+.selection-hint {{ font-size: 10.5px; color: {p['secondary']}; }}
+.selection-send {{
+    background: {p['accent']}; color: {p['user_text']};
+    border-radius: 7px; padding: 3px 11px; font-size: 11.5px; font-weight: 600;
+    border: none; box-shadow: none;
+}}
+.preview-empty {{ color: {p['secondary']}; font-size: 12px; padding: 28px; }}
+
+/* -------------------------------------------------------------- theme picker */
+.theme-picker {{ background: {p['chrome']}; border-top: 1px solid {p['border']}; padding: 12px; }}
+.theme-picker-title {{ font-size: 12px; font-weight: 700; color: {p['text']}; }}
+.theme-picker-sub {{ font-size: 11px; color: {p['secondary']}; }}
+.theme-card {{
+    background: {p['card']}; border: 1px solid {p['border']};
+    border-radius: 11px; padding: 8px; min-width: 132px;
+}}
+.theme-card:hover {{ border-color: {p['accent_border']}; background: {p['field']}; }}
+.theme-mock {{ border-radius: 7px; padding: 6px; min-height: 58px; }}
+.theme-mock-bar {{ border-radius: 3px; min-height: 9px; margin-bottom: 4px; }}
+.theme-mock-line {{ border-radius: 2px; min-height: 4px; margin-bottom: 3px; }}
+.theme-mock-bubble {{ border-radius: 6px; min-height: 12px; margin-top: 5px; }}
+.theme-name {{ font-size: 11.5px; font-weight: 700; color: {p['text']}; }}
+.theme-desc {{ font-size: 10px; color: {p['secondary']}; }}
+.theme-more {{
+    background: {p['field']}; color: {p['text']}; border: 1px dashed {p['border_strong']};
+    border-radius: 9px; padding: 6px 10px; font-size: 11px; font-weight: 600;
+}}
+.theme-more:hover {{ border-color: {p['accent']}; color: {p['accent']}; }}
+
 """
 
 
 class ThemeManager:
     """Owns the CSS provider and keeps light/dark in sync with the system."""
 
-    def __init__(self, display: Gdk.Display):
+    def __init__(self, display: Gdk.Display, store=None):
         self.display = display
+        self.store = store
+        self.custom: dict | None = None
         self.provider = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(
             display, self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
@@ -473,14 +507,20 @@ class ThemeManager:
         self.manager.connect("notify::dark", self._on_dark_changed)
         self.mode = "system"
 
-    def apply(self, mode: str = "dark") -> None:
+    def apply(self, mode: str = "dark", custom: dict | None = None) -> None:
         # The app ships its own dark identity; the desktop theme never leaks in.
         self.mode = "dark"
+        if custom is not None:
+            self.custom = custom
         self.manager.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        self._reload()
+
+    def set_custom(self, custom: dict | None) -> None:
+        self.custom = custom
         self._reload()
 
     def _on_dark_changed(self, *_args) -> None:
         self._reload()
 
     def _reload(self) -> None:
-        self.provider.load_from_data(build_css(True))
+        self.provider.load_from_data(build_css(True, self.custom))

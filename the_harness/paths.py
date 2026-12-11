@@ -34,6 +34,12 @@ def sessions_dir() -> Path:
     return path
 
 
+def themes_dir() -> Path:
+    path = config_dir() / "themes"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def resource_path(*parts: str) -> Path:
     """Resolve a file inside the bundled resources directory."""
     candidates = []
