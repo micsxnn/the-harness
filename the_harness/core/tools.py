@@ -22,6 +22,7 @@ from .errors import Cancelled
 from .browser import BrowserError, BrowserSession
 from .preview import PreviewError, SelectionState, resolve_target
 from .theme import ThemeError, ThemeStore
+from .theme_photo import PhotoError, build_themes, extract_palette, read_image
 from .workspace import Workspace, WorkspaceError
 
 MAX_OUTPUT = 30_000
@@ -79,6 +80,20 @@ def _default_theme_store() -> ThemeStore:
     from ..paths import themes_dir  # imported lazily, like the protected config path
 
     return ThemeStore(themes_dir())
+
+
+def _photo_cache_dir() -> Path:
+    """Where remote photos are kept so the app can serve them offline."""
+    from ..paths import data_dir
+
+    path = data_dir() / "theme-photos"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+_PHOTO_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"}
+_PHOTO_LIMIT = 8_000_000
+_PHOTO_NAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 
 
 def _default_protected_paths() -> set[Path]:
@@ -469,12 +484,22 @@ class Tools:
             ),
             fn(
                 "theme",
-                "Customize the app's look. action=options presents 4 theme cards for the user to choose; "
+                "Customize the app's look. action=options presents theme cards for the user to choose; "
+                "action=photo builds themes FROM A PHOTO: pass the image URL or an absolute path and the app "
+                "extracts its colours, uses it as the wallpaper and offers the themes (Apple-style presets); "
                 "action=apply applies a saved id or an inline theme; action=list shows saved themes. "
                 "A theme has name, description, colors (window/content/sidebar/text/accent/user_bubble/...), "
                 "background_image (absolute path or URL) and background_dim (0-0.85).",
                 {
-                    "action": {"type": "string", "enum": ["options", "apply", "list"]},
+                    "action": {"type": "string", "enum": ["options", "apply", "list", "photo"]},
+                    "photo": {
+                        "type": "string",
+                        "description": "For action=photo: https URL or absolute path of the picture.",
+                    },
+                    "count": {
+                        "type": "integer",
+                        "description": "For action=photo: how many themes to offer (1-6, default 4).",
+                    },
                     "id": {"type": "string", "description": "Saved theme id for action=apply."},
                     "theme": {
                         "type": "object",
@@ -630,6 +655,8 @@ class Tools:
         id: str | None = None,
         theme: dict[str, Any] | None = None,
         options: list[dict[str, Any]] | None = None,
+        photo: str | None = None,
+        count: int = 4,
     ) -> str:
         """Let the agent propose and apply the app's visual theme."""
         if self.theme_store is None:
@@ -650,6 +677,8 @@ class Tools:
                     raise ToolError(f"tema não encontrado: {id}")
                 self._event({"type": "theme_apply", "theme": record})
                 return f"tema aplicado: {record['name']} ({record['id']})"
+            if action == "photo":
+                return self._theme_from_photo(photo, count)
             if action == "list":
                 records = self.theme_store.list()
                 if not records:
@@ -658,6 +687,65 @@ class Tools:
         except ThemeError as exc:
             raise ToolError(str(exc)) from exc
         raise ToolError(f"ação de tema desconhecida: {action}")
+
+    def _theme_photo_file(self, photo: str) -> tuple[Path, str]:
+        """Resolve the picture: a local absolute path or a downloaded URL."""
+        value = str(photo or "").strip()
+        if not value:
+            raise ToolError("action=photo precisa de photo (URL ou caminho absoluto)")
+        if value.startswith(("http://", "https://")):
+            suffix = Path(urllib.parse.urlparse(value).path).suffix.lower()
+            if suffix not in _PHOTO_SUFFIXES:
+                suffix = ".jpg"
+            name = _PHOTO_NAME_RE.sub("-", value)[-60:] or "foto"
+            target = _photo_cache_dir() / f"{name.rsplit('.', 1)[0][:48]}{suffix}"
+            request = urllib.request.Request(
+                value,
+                headers={"User-Agent": "TheHarness/0.2 (+https://github.com/micsxnn/the-harness)"},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    raw = response.read(_PHOTO_LIMIT + 1)
+            except urllib.error.HTTPError as exc:
+                raise ToolError(f"HTTP {exc.code} ao baixar a foto") from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise ToolError(f"falha ao baixar a foto: {exc}") from exc
+            if len(raw) > _PHOTO_LIMIT:
+                raise ToolError("a foto é grande demais (máximo 8 MB)")
+            try:
+                target.write_bytes(raw)
+            except OSError as exc:
+                raise ToolError(f"não foi possível guardar a foto: {exc}") from exc
+            return target, "url"
+        target = Path(value).expanduser()
+        if not target.is_absolute():
+            target = self.workspace.root / target
+        if not target.is_file():
+            raise ToolError(f"foto não encontrada: {value}")
+        return target, "file"
+
+    def _theme_from_photo(self, photo: str | None, count: int) -> str:
+        target, origin = self._theme_photo_file(photo or "")
+        if target.suffix.lower() != ".png":
+            raise ToolError(
+                "para tirar as cores a foto precisa ser PNG; para outros formatos use theme action=apply "
+                "com background_image e escolha as cores de referência"
+            )
+        try:
+            palette = extract_palette(read_image(target))
+        except PhotoError as exc:
+            raise ToolError(str(exc)) from exc
+        themes = build_themes(palette, photo=str(target))
+        records = [
+            self.theme_store.save({**item, "palette": palette.as_dict(), "photo_origin": origin})
+            for item in themes
+        ]
+        self._event({"type": "theme_options", "themes": records})
+        names = ", ".join(record["name"] for record in records)
+        return (
+            f"{len(records)} temas gerados a partir de {target.name}: {names}. "
+            "O usuário escolhe no app; a foto vira o papel de parede."
+        )
 
     def _tool_todo(self, items: list[dict[str, Any]]) -> str:
         """Replace the whole task plan and render it.
