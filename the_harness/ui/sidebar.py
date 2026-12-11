@@ -10,6 +10,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, Pango
 
+from ..version import APP_VERSION
 from .icons import icon
 from .widgets import app_mark, format_when, section_label
 
@@ -48,7 +49,7 @@ class Sidebar(Gtk.Box):
         name.set_xalign(0.0)
         name.set_hexpand(True)
         brand.append(name)
-        version = Gtk.Label(label="0.1")
+        version = Gtk.Label(label=APP_VERSION)
         version.add_css_class("badge")
         brand.append(version)
         self.append(brand)
