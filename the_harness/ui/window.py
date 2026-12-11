@@ -13,7 +13,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from ..config import Config
 from ..core.agent import Agent, ApprovalGate
@@ -73,7 +73,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
         traffic = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         traffic.set_valign(Gtk.Align.CENTER)
-        traffic.set_margin_end(6)
+        traffic.set_margin_start(8)
+        traffic.set_margin_end(10)
         traffic.append(self._traffic_light("close", "Fechar", "x", self.close))
         traffic.append(self._traffic_light("minimize", "Minimizar", "minus", self.minimize))
         traffic.append(
@@ -109,7 +110,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self.model_button.add_css_class("pill")
         self.model_button.set_tooltip_text("Trocar provedor e modelo")
         model_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        model_box.append(icon("cpu", 13))
+        model_box.append(icon("cpu", 13, "secondary"))
         self.model_label = Gtk.Label(label="Modelo")
         self.model_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.model_label.set_max_width_chars(34)
@@ -125,15 +126,23 @@ class HarnessWindow(Gtk.ApplicationWindow):
 
         self.set_titlebar(header)
 
-    def _traffic_light(self, css: str, tooltip: str, icon_name: str, action) -> Gtk.Button:
-        button = Gtk.Button()
-        button.add_css_class("traffic-light")
-        button.add_css_class(css)
-        button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text(tooltip)
-        button.set_child(icon(icon_name, 7))
-        button.connect("clicked", lambda _b: action())
-        return button
+    def _traffic_light(self, css: str, tooltip: str, icon_name: str, action) -> Gtk.Box:
+        dot = Gtk.Box()
+        dot.add_css_class("traffic-light")
+        dot.add_css_class(css)
+        dot.set_size_request(13, 13)
+        dot.set_valign(Gtk.Align.CENTER)
+        dot.set_halign(Gtk.Align.CENTER)
+        dot.set_tooltip_text(tooltip)
+        dot.set_cursor(Gdk.Cursor.new_from_name("pointer"))
+        glyph = icon(icon_name, 8, "white")
+        glyph.set_halign(Gtk.Align.CENTER)
+        glyph.set_valign(Gtk.Align.CENTER)
+        dot.append(glyph)
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_args: action())
+        dot.add_controller(click)
+        return dot
 
     def _build_body(self) -> None:
         self.toast_overlay = Adw.ToastOverlay()
@@ -490,7 +499,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         if selected:
             row.add_css_class("selected")
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        content.append(icon("cpu", 14))
+        content.append(icon("cpu", 14, "secondary"))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         text.set_hexpand(True)
         title = Gtk.Label(label=model)
@@ -505,7 +514,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         text.append(sub)
         content.append(text)
         if selected:
-            content.append(icon("check", 14))
+            content.append(icon("check", 14, "accent"))
         row.set_child(content)
         row.connect(
             "clicked",

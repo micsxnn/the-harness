@@ -12,6 +12,8 @@ from .icons import icon
 
 MAX_ROWS = 7
 
+_STATUS_COLORS = {"completed": "success", "in_progress": "accent", "pending": "tertiary"}
+
 _STATUS_ICONS = {
     "completed": ("check", "plan-item-done"),
     "in_progress": ("loader-circle", "plan-item-active"),
@@ -32,7 +34,7 @@ class PlanPanel(Gtk.Box):
         self.set_visible(False)
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        head.append(icon("list-tree", 14))
+        head.append(icon("list-tree", 14, "secondary"))
         title = Gtk.Label(label="PLANO")
         title.add_css_class("plan-title")
         title.set_xalign(0.0)
@@ -76,7 +78,7 @@ class PlanPanel(Gtk.Box):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
         row.add_css_class("plan-item")
         row.add_css_class(css)
-        image = icon(icon_name, 13)
+        image = icon(icon_name, 13, _STATUS_COLORS.get(status, "tertiary"))
         image.set_valign(Gtk.Align.START)
         row.append(image)
         label = Gtk.Label(label=item.get("content") or "")

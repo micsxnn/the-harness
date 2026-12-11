@@ -79,8 +79,14 @@ class Composer(Gtk.Box):
         self.usage_label.set_tooltip_text(
             "Contexto enviado na última chamada, comparado ao orçamento do provedor"
         )
-        self.usage_label.set_visible(False)
-        footer.append(self.usage_label)
+        self.usage_icon = icon("alert-circle", 11, "warning")
+        self.usage_icon.set_visible(False)
+        self.usage_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.usage_box.add_css_class("usage-box")
+        self.usage_box.append(self.usage_icon)
+        self.usage_box.append(self.usage_label)
+        self.usage_box.set_visible(False)
+        footer.append(self.usage_box)
 
         self.plan_button = Gtk.ToggleButton(label="Plano")
         self.plan_button.add_css_class("pill")
@@ -153,7 +159,8 @@ class Composer(Gtk.Box):
     def set_usage(self, used: int, budget: int) -> None:
         label, warn = format_usage(used, budget)
         self.usage_label.set_text(label)
-        self.usage_label.set_visible(bool(label))
+        self.usage_box.set_visible(bool(label))
+        self.usage_icon.set_visible(warn)
         if warn:
             self.usage_label.add_css_class("usage-warn")
         else:
@@ -161,7 +168,8 @@ class Composer(Gtk.Box):
 
     def clear_usage(self) -> None:
         self.usage_label.set_text("")
-        self.usage_label.set_visible(False)
+        self.usage_box.set_visible(False)
+        self.usage_icon.set_visible(False)
         self.usage_label.remove_css_class("usage-warn")
 
     def _on_plan_toggled(self, button: Gtk.ToggleButton) -> None:
@@ -173,11 +181,11 @@ class Composer(Gtk.Box):
 
     def _sync_send_button(self) -> None:
         if self._running:
-            self.send_button.set_child(icon("square", 12))
+            self.send_button.set_child(icon("square", 12, "white"))
             self.send_button.add_css_class("stop-button")
             self.send_button.set_tooltip_text("Parar (Esc)")
         else:
-            self.send_button.set_child(icon("arrow-up", 16))
+            self.send_button.set_child(icon("arrow-up", 16, "white"))
             self.send_button.remove_css_class("stop-button")
             self.send_button.set_tooltip_text("Enviar (Enter)")
 

@@ -204,7 +204,7 @@ class MarkdownView(Gtk.Box):
         title.set_hexpand(True)
         head.append(title)
         copy = Gtk.Button()
-        copy.set_child(icon("copy", 13))
+        copy.set_child(icon("copy", 13, "secondary"))
         copy.add_css_class("icon-button")
         copy.set_tooltip_text("Copiar código")
         copy.connect("clicked", self._copy, code, copy)
@@ -223,5 +223,5 @@ class MarkdownView(Gtk.Box):
     @staticmethod
     def _copy(_button: Gtk.Button, text: str, button: Gtk.Button) -> None:
         Gdk.Display.get_default().get_clipboard().set(text)
-        button.set_child(icon("check", 13))
-        GLib.timeout_add(1200, lambda: (button.set_child(icon("copy", 13)), False)[1])
+        button.set_child(icon("check", 13, "success"))
+        GLib.timeout_add(1200, lambda: (button.set_child(icon("copy", 13, "secondary")), False)[1])

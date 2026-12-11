@@ -106,7 +106,7 @@ class Sidebar(Gtk.Box):
         self.workspace_button.set_hexpand(True)
         self.workspace_button.set_tooltip_text("Escolher workspace")
         inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        inner.append(icon("folder", 15))
+        inner.append(icon("folder", 15, "secondary"))
         self.workspace_label = Gtk.Label(label="workspace")
         self.workspace_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.workspace_label.set_max_width_chars(22)
@@ -120,7 +120,7 @@ class Sidebar(Gtk.Box):
     @staticmethod
     def _new_content() -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        box.append(icon("plus", 14))
+        box.append(icon("plus", 14, "white"))
         label = Gtk.Label(label="Nova sessão")
         box.append(label)
         return box
@@ -176,7 +176,7 @@ class Sidebar(Gtk.Box):
         if item["id"] == self._active_id:
             row.add_css_class("selected")
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        image = icon("message-square", 14)
+        image = icon("message-square", 14, "secondary")
         image.set_valign(Gtk.Align.CENTER)
         box.append(image)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)

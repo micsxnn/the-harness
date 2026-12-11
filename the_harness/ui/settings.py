@@ -48,7 +48,8 @@ class SettingsWindow(Gtk.Window):
         header.set_show_title_buttons(False)
         header.set_title_widget(Gtk.Label(label="Ajustes"))
         close = Gtk.Button()
-        close.set_child(icon("x", 15))
+        close.set_has_frame(False)
+        close.set_child(icon("x", 15, "white"))
         close.add_css_class("icon-button")
         close.connect("clicked", lambda _b: self.close())
         header.pack_end(close)
@@ -73,7 +74,6 @@ class SettingsWindow(Gtk.Window):
         clamp.set_child(page)
         self._toast_overlay = overlay
 
-        self._build_appearance(page)
         self._build_agent(page)
         self._build_provider(page)
         self._build_about(page)
@@ -255,7 +255,8 @@ class SettingsWindow(Gtk.Window):
         )
 
         self.budget_spin = Gtk.SpinButton.new_with_range(0, 1000, 10)
-        self.budget_spin.set_halign(Gtk.Align.START)
+        self.budget_spin.set_hexpand(True)
+        self.budget_spin.set_halign(Gtk.Align.FILL)
         self.budget_spin.set_tooltip_text("0 usa o padrão do app (60k tokens)")
         card.append(
             self._block(
