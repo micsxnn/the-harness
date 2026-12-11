@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import unquote, urlparse
+from urllib.request import url2pathname
 
 import gi
 
@@ -448,6 +450,13 @@ class WorkspacePanel(Gtk.Box):
 
     def load_uri(self, uri: str) -> None:
         if not uri:
+            return
+        parsed = urlparse(uri)
+        if parsed.scheme == "file":
+            path = Path(url2pathname(unquote(parsed.path))).resolve()
+            if not path.is_relative_to(self.workspace):
+                return
+        elif parsed.scheme not in {"http", "https"}:
             return
         self.url_entry.set_text(uri)
         if self._webview is not None:
