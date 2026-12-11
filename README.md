@@ -15,7 +15,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Linux-blue" alt="Platform: Linux">
-  <img src="https://img.shields.io/badge/UI-GTK4%20%2B%20libadwaita-green" alt="UI: GTK4 + libadwaita">
+  <img src="https://img.shields.io/badge/UI-web%20%7C%20GTK4%20%2B%20libadwaita-green" alt="UI: web or GTK4 + libadwaita">
   <img src="https://img.shields.io/badge/language-Python-yellow" alt="Language: Python">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="License: MIT">
 </p>
@@ -24,11 +24,11 @@
 
 ## What is The Harness?
 
-The Harness is a desktop application that runs an AI agent loop against any **OpenAI-compatible API**. Instead of a chat box in a browser, you get a real native app: streaming responses, visible tool calls, explicit approvals, and sessions that persist on disk.
+The Harness is a desktop application that runs an AI agent loop against any **OpenAI-compatible API**: streaming responses, visible tool calls, explicit approvals, and sessions that persist on disk.
 
 It is deliberately small and local-first:
 
-- **Python + GTK4** — no Electron, no account. The agent browser is text-first; the preview uses WebKitGTK 6 when installed.
+- **Python standard library** — the runtime, the local HTTP server and the interface all ship in one process. The interface is a web app that opens in your browser; the GTK4 version is still there behind `--native`.
 - **Your API key stays on your machine** — stored with `0600` permissions.
 - **No telemetry, no remote update check** — the only network access is your provider and the URLs you explicitly ask it to fetch.
 
@@ -36,10 +36,12 @@ It is deliberately small and local-first:
 
 ## Features
 
+- **Stable web interface** — fixed rails, drawers that never cover the text you are reading, and a layout that holds from a phone to an ultrawide monitor.
 - **Streaming responses** — tokens arrive as they are generated.
 - **Real tools** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, `browser`, `preview`, `theme`, and `todo`.
 - **Transparent tool calls** — every tool call is shown in an expandable card with its full output.
-- **Access levels** — ask before writing files or running commands, run everything automatically, or allow full access outside the workspace.
+- **Access levels** — a menu in the composer: ask before writing files or running commands, run everything automatically inside the workspace, or full access outside it (with a confirmation step).
+- **Context meter** — the percentage of the model window in use, with a hover card showing tokens, budget, steps and output.
 - **Plan mode** — a toggle that keeps the agent to read-only investigation and a numbered plan.
 - **Task plan** — the `todo` tool feeds a pinned checklist above the composer.
 - **Context that holds** — old reads and tool outputs shrink in three tiers, with an optional LLM summary, so long sessions keep working.
@@ -127,6 +129,11 @@ python3 -m unittest discover -s tests -v
 
 ```
 the_harness/
+  web/
+    server.py     loopback HTTP server, one-time token, SSE and static assets
+    controller.py agent sessions, settings, preview and theme state for the UI
+    pages.py      framed origin for external previews
+    static/       the interface: HTML, CSS and JS, no build step
   core/
     provider.py   OpenAI-compatible and native Anthropic SSE clients (stdlib only)
     agent.py      agent loop, approvals, cancellation
@@ -147,7 +154,27 @@ the_harness/
     settings.py   appearance, agent policy, providers
 ```
 
-The UI never touches the network or the filesystem directly: the agent runs in a worker thread, tools are executed by the core, and approvals are resolved through a small gate.
+The UI never touches the network or the filesystem directly: the agent runs in a worker thread, tools are executed by the core, and approvals are resolved through a small gate. The browser only ever talks to `127.0.0.1`.
+
+## Web interface and native fallback
+
+```bash
+python3 -m the_harness                    # web interface (default)
+python3 -m the_harness --no-browser       # print the URL only
+python3 -m the_harness --port 8765        # first port to try
+python3 -m the_harness --native           # the GTK4 window
+python3 -m the_harness --headless "..."   # terminal agent
+```
+
+The server binds to loopback only. The URL carries a one-time token that is exchanged for an `HttpOnly`, `SameSite=Strict` cookie; every write also needs the `X-Harness: 1` header, so another site cannot drive the agent. A strict CSP keeps the interface on its own scripts.
+
+Layout rules that keep it stable:
+
+- above **1240px** the sidebar and the workspace panel are columns of the grid — nothing floats over the transcript;
+- below **1240px** the workspace panel becomes a drawer and below **960px** the sidebar does too; both are solid surfaces with a light tint behind them, never a blur over the text;
+- below **660px** the composer buttons wrap and labels collapse to icons.
+
+The GTK window and the web interface share the same core, sessions, providers, themes and permission model — switching between them changes nothing about how the agent works.
 
 ## Security model
 
