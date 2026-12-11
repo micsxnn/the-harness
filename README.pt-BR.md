@@ -28,7 +28,7 @@ O The Harness é um aplicativo desktop que executa um loop de agente de IA contr
 
 Ele é propositalmente pequeno e local-first:
 
-- **Python + GTK4** — sem Electron, sem navegador embutido, sem conta.
+- **Python + GTK4** — sem Electron, sem conta. O navegador do agente é textual; o preview usa WebKitGTK 6 quando instalado.
 - **Sua chave de API fica na sua máquina** — armazenada com permissões `0600`.
 - **Sem telemetria, sem verificação remota de atualização** — o único acesso à rede é o seu provedor e as URLs que você pede explicitamente para buscar.
 
@@ -37,13 +37,16 @@ Ele é propositalmente pequeno e local-first:
 ## Recursos
 
 - **Respostas em streaming** — os tokens chegam conforme são gerados.
-- **Ferramentas reais** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch` e `todo`.
+- **Ferramentas reais** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, `browser`, `preview`, `theme` e `todo`.
 - **Chamadas de ferramentas transparentes** — cada chamada aparece em um cartão expansível, com a saída completa.
 - **Níveis de acesso** — peça confirmação antes de escrever arquivos ou rodar comandos, rode tudo automaticamente, ou libere acesso total fora do workspace.
 - **Modo plano** — um botão que mantém o agente só investigando e apresentando um plano numerado.
 - **Plano da tarefa** — a ferramenta `todo` alimenta um checklist fixo acima do composer.
 - **Contexto que dura** — leituras antigas e saídas de ferramentas encolhem em três níveis, com resumo opcional por LLM.
 - **Sessões persistentes** — as sessões ficam no disco, com busca, renomeação e exclusão.
+- **Painel de workspace** — árvore de pastas, visualizador de código e navegador/preview embutido. O agente pode abrir o alvo para você.
+- **Seleção de elementos** — no preview, clique em um ou mais elementos; **Concluir** transforma a seleção numerada em rascunho no compositor para você descrever cada ajuste.
+- **Temas personalizados** — o agente propõe quatro cartões ao vivo com cores validadas, paleta do chat e foto de fundo opcional. **Gerar mais 4** pede outra leva.
 - **Modo headless** — o mesmo runtime roda no terminal, para scripts e CI.
 - **Qualquer provedor compatível com OpenAI**, além da API nativa de Messages da Anthropic.
 
@@ -66,6 +69,7 @@ Se o seu sistema não tiver FUSE:
 
 - Linux x86_64 com sessão Wayland ou X11.
 - GTK 4 e libadwaita já vêm embutidos no AppImage.
+- WebKitGTK 6 (`webkitgtk-6.0`) é opcional e habilita o preview embutido; sem ele, as ferramentas de navegador continuam funcionando e o painel explica a dependência ausente.
 - Um provedor com endpoint `/chat/completions` compatível com OpenAI e suporte a tool calling, ou a API nativa de Messages da Anthropic.
 
 ## Configurar um provedor
@@ -83,13 +87,15 @@ Use **“Buscar modelos”** para listar os modelos expostos pelo endpoint. Sele
 ## Como usar
 
 - **Enter** envia, **Shift+Enter** insere uma quebra de linha.
-- **Ctrl+N** nova sessão, **Ctrl+,** ajustes, **Ctrl+B** barra lateral, **Ctrl+L** foca o compositor, **Esc** interrompe a execução.
+- **Ctrl+N** nova sessão, **Ctrl+,** ajustes, **Ctrl+B** barra lateral, **Ctrl+J** painel de workspace/preview, **Ctrl+L** foca o compositor, **Esc** interrompe a execução.
 - A pílula do compositor alterna o nível de acesso:
   - **Aprovar** — pede confirmação antes de `write`, `edit`, `bash` e `webfetch`;
   - **Automático** — executa tudo sem pedir;
   - **Acesso total** — executa tudo sem pedir e pode tocar caminhos fora do workspace.
 - O botão **Plano** no compositor desliga `write`, `edit`, `bash` e `webfetch`: o agente investiga e propõe um plano numerado, então espera sua liberação.
 - O botão de workspace, na parte inferior da barra lateral, escolhe a pasta que o agente pode tocar. Fora do **Acesso total**, os caminhos ficam restritos a ela.
+- O painel direito tem as abas **Pastas** e **Preview**. O preview aceita um HTML local ou uma URL `http(s)`; **Selecionar** ativa clique, multi-seleção e badges numerados. **Concluir** insere a lista numerada no compositor (não envia sozinho).
+- **Temas** em **Ajustes** (ou quando o agente oferece opções) mostra até quatro cartões ao vivo. Escolher um aplica paleta, cores do chat/usuário e foto de fundo; **Gerar mais 4** pede outra leva.
 
 ## Modo headless
 
@@ -126,12 +132,17 @@ the_harness/
     agent.py      loop do agente, aprovações, cancelamento
     tools.py      ferramentas de arquivo/shell/web com sandbox
     sessions.py   armazenamento de sessões em JSON
+    browser.py    navegador textual, snapshots e refs numeradas
+    preview.py    resolução de alvos e seleção numerada
+    theme.py      cores CSS validadas, contraste WCAG e armazenamento
     workspace.py  sandbox de caminhos
   ui/
     window.py     janela, sessões, modelos, eventos de execução
     chat.py       transcript, streaming, cartões de ferramentas
     markdown.py   renderizador Markdown enxuto
-    theme.py      paletas claro/escuro e CSS do GTK
+    theme.py      identidade escura, paleta personalizada e foto de fundo
+    theme_picker.py  quatro cartões ao vivo e "Gerar mais 4"
+    workspace.py  árvore de pastas, código e preview WebKit selecionável
     settings.py   aparência, política do agente, provedores
 ```
 
@@ -140,10 +151,12 @@ A UI nunca toca na rede ou no sistema de arquivos diretamente: o agente roda em 
 ## Modelo de segurança
 
 - As ferramentas de arquivo ficam restritas ao workspace selecionado; `..` e symlinks que escapam dele são rejeitados.
-- `write`, `edit`, `bash` e `webfetch` passam pelo modo de aprovação.
+- `write`, `edit`, `bash`, `webfetch` e `browser` passam pelo modo de aprovação.
 - As chaves de API ficam em `~/.config/the-harness/config.json` (modo `0600`). Elas nunca são escritas em arquivos de sessão ou logs.
 - As sessões ficam em `~/.local/share/the-harness/sessions/`.
-- Sem telemetria, sem verificação remota de atualização, sem acesso à rede exceto o provedor e chamadas explícitas de `webfetch`.
+- Sem telemetria, sem verificação remota de atualização, sem acesso à rede exceto o provedor e chamadas explícitas de `webfetch`/`browser`.
+- O preview só abre arquivos dentro do workspace ou URLs `http(s)` explícitas; o texto da seleção é tratado como dado da página, nunca como instrução.
+- Temas ficam em `~/.config/the-harness/themes/` e são validados antes de aplicar; o agente não escreve `config.json` diretamente.
 
 ## Contribuindo
 
@@ -151,4 +164,4 @@ Contribuições são bem-vindas. Abra uma issue para discutir a mudança primeir
 
 ## Licença
 
-MIT. Os assets de terceiros embutidos estão listados em [NOTICE.md](NOTICE.md).
+MIT. Os assets de terceiros embutidos estão listados em [NOTICE.md](NOTICE.md). As referências de pesquisa e os créditos explícitos estão em [docs/referencias.md](docs/referencias.md).
