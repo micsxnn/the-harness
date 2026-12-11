@@ -34,7 +34,6 @@ class HarnessApplication(Adw.Application):
         settings = Gtk.Settings.get_default()
         if settings is not None:
             settings.set_property("gtk-theme-name", "Adwaita")
-            settings.set_property("gtk-application-prefer-dark-theme", True)
         register_icons()
         config = Config.load()
         theme = ThemeManager(Gdk.Display.get_default())
