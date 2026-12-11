@@ -25,10 +25,22 @@ from ..core.preview import PreviewError, SelectionState, parse_selection, resolv
 from ..core.provider import ProviderError, make_provider
 from ..core.sessions import SessionStore, make_title
 from ..core.theme import ThemeError, ThemeStore
+from ..core.theme_photo import PhotoError, build_themes, extract_palette, read_image
 from ..core.tools import Tools
 from ..core.workspace import Workspace, WorkspaceError
-from ..paths import themes_dir
+from ..paths import data_dir, themes_dir
 from ..version import APP_NAME, APP_VERSION
+
+
+PHOTO_LIMIT = 8_000_000
+PHOTO_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"}
+
+
+def photos_dir() -> Path:
+    """Where uploaded wallpapers live (outside the config, next to the data)."""
+    path = data_dir() / "theme-photos"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 class WebError(Exception):
@@ -703,3 +715,36 @@ class WebController:
 
     def theme_options(self) -> list[dict[str, Any]]:
         return self.theme_store.list()
+
+    def themes_from_photo(self, data: bytes, filename: str, count: int = 4, dim: float = 0.55) -> list[dict[str, Any]]:
+        """Turn an uploaded picture into Apple-style themes and offer them.
+
+        The photo stays in ``theme-photos/`` under the app's data directory, so
+        the wallpaper keeps working after the browser closes.
+        """
+        if not data:
+            raise WebError("nenhuma imagem recebida")
+        if len(data) > PHOTO_LIMIT:
+            raise WebError("a foto é grande demais (máximo 8 MB)", 413)
+        try:
+            palette = extract_palette(data)
+        except PhotoError as exc:
+            raise WebError(str(exc)) from exc
+        suffix = Path(filename or "foto.png").suffix.lower()
+        if suffix not in PHOTO_SUFFIXES:
+            suffix = ".png"
+        stem = re.sub(r"[^a-zA-Z0-9._-]+", "-", Path(filename or "foto").stem)[:40] or "foto"
+        photo_dir = photos_dir()
+        target = photo_dir / f"{stem}-{int(time.time())}{suffix}"
+        try:
+            target.write_bytes(data)
+        except OSError as exc:
+            raise WebError(f"não foi possível guardar a foto: {exc}", 500) from exc
+        themes = build_themes(palette, photo=str(target), count=count, background_dim=dim)
+        records = [
+            self.theme_store.save({**item, "palette": palette.as_dict(), "photo_origin": "upload"})
+            for item in themes
+        ]
+        self._theme_options = [dict(record) for record in records]
+        self.bus.publish({"type": "theme_options", "themes": records, "palette": palette.as_dict()})
+        return records

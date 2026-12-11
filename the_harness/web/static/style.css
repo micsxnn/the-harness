@@ -65,11 +65,18 @@ code, kbd, pre { font-family: var(--mono); }
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.24); background-clip: content-box; }
 
+/* Céu do app: foto (opcional), color cast das cores da foto, brilhos do
+   acento e uma camada do fundo que garante a leitura do texto. */
 .app-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  background-color: var(--bg);
+  background-image: var(--bg-image, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 .app-bg::before {
   content: "";
@@ -79,12 +86,12 @@ code, kbd, pre { font-family: var(--mono); }
     radial-gradient(760px 460px at 82% -12%, var(--glow-1), transparent 62%),
     radial-gradient(620px 420px at 6% 108%, var(--glow-2), transparent 62%);
 }
+/* Color cast: tira o tema da foto, deixa a foto visível por baixo da interface. */
 .app-bg::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--bg) 100%, transparent);
-  opacity: var(--bg-dim, 0);
+  background: var(--bg-wash, transparent);
 }
 
 .app {
@@ -200,7 +207,13 @@ kbd { font-size: 9.5px; color: var(--muted-2); background: rgba(255,255,255,.04)
 .main {
   min-width: 0; min-height: 0;
   display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  /* com foto de fundo a superfície deixa de ser opaca, só o suficiente
+     para a foto aparecer no respiro da coluna */
+  background: color-mix(
+    in srgb,
+    var(--surface) calc((1 - var(--photo-fade, 0)) * 100%),
+    transparent
+  );
   box-shadow: 0 1px 0 rgba(255,255,255,.04) inset;
 }
 .topbar {
@@ -515,7 +528,14 @@ kbd { font-size: 9.5px; color: var(--muted-2); background: rgba(255,255,255,.04)
 .panel-tab.active { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 .panel-actions { margin-left: auto; display: flex; gap: 1px; }
 .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.files-pane { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(120px, 38%) minmax(0, 1fr); }
+/* A árvore cresce com o conteúdo até ocupar boa parte do painel; o visualizador
+   fica com o resto e nunca some. Assim nada sobra vazio em telas altas. */
+.files-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.files-pane .tree-head { order: 0; }
+.files-pane .tree { order: 1; flex: 1 1 auto; max-height: 62vh; }
+.files-pane.has-file .tree { flex: 0 1 auto; max-height: 34vh; }
+.files-pane .file-viewer { order: 2; flex: 1 1 0; }
+.files-pane:not(.has-file) .file-viewer { display: none; }
 .tree-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 12px 5px; min-width: 0; }
 .crumb { border: 0; background: none; padding: 0; color: var(--text); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
 .crumb:hover { color: var(--accent); }
@@ -639,20 +659,23 @@ input[readonly] { color: var(--muted) !important; }
 .input-row input { flex: 1; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .provider-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
+/* Lista de provedores: linhas legíveis, agrupadas por nuvem / local /
+   personalizado. Antes era uma faixa horizontal onde só 4 cabiam. */
 .provider-list {
-  display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
-  scrollbar-width: none; -ms-overflow-style: none;
-  scroll-snap-type: x proximity;
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: min(300px, 42vh); overflow-y: auto; overscroll-behavior: contain;
+  padding: 3px 3px 3px 0; min-height: 0;
 }
-.provider-list::-webkit-scrollbar { display: none; }
 .provider-row {
-  flex: none; display: flex; flex-direction: column; gap: 1px; min-width: 0;
-  width: 116px; padding: 9px 10px; scroll-snap-align: start;
-  border: 1px solid var(--border); border-radius: 11px;
-  background: rgba(255,255,255,.03); color: var(--muted);
+  flex: none; display: flex; flex-direction: row; align-items: center; gap: 10px;
+  min-width: 0; width: 100%; padding: 8px 11px; scroll-snap-align: start;
+  border: 1px solid transparent; border-radius: 10px;
+  background: rgba(255,255,255,.02); color: var(--muted);
   font-size: 11.5px; text-align: left;
   transition: background .14s, border-color .14s, color .14s;
 }
+.provider-row span { flex: 1 1 auto; }
+.provider-row small { flex: none; text-align: right; }
 .provider-row:hover { background: rgba(255,255,255,.06); color: var(--text); }
 .provider-row.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--text); }
 .provider-row span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
@@ -782,3 +805,44 @@ input[readonly] { color: var(--muted) !important; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.99); } to { opacity: 1; transform: none; } }
 @keyframes toast { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+
+/* ------------------------------------------------- tema a partir de uma foto */
+.photo-block { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); display: grid; gap: 10px; }
+.photo-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.photo-row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.photo-drop {
+  display: grid; place-items: center; gap: 3px; padding: 14px 10px; cursor: pointer;
+  border: 1px dashed var(--border-strong); border-radius: 14px;
+  background: rgba(255,255,255,.02); color: var(--muted); text-align: center;
+  transition: border-color .16s var(--ease), background .16s var(--ease), transform .16s var(--ease);
+}
+.photo-drop:hover, .photo-drop:focus-visible, .photo-drop.over {
+  border-color: var(--accent-border); background: var(--accent-soft); color: var(--text);
+}
+.photo-drop.over { transform: scale(1.01); }
+.photo-drop svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.photo-drop strong { font-size: 11.5px; font-weight: 600; color: var(--text); }
+.photo-drop small { font-size: 9.5px; color: var(--muted-2); }
+.photo-url { display: grid; gap: 6px; align-content: center; min-width: 0; }
+.photo-url > span { font-size: 9.5px; color: var(--muted-2); text-transform: uppercase; letter-spacing: .06em; }
+.photo-preview {
+  display: flex; gap: 11px; padding: 10px; border-radius: 14px;
+  border: 1px solid var(--border); background: var(--surface-2); min-width: 0;
+}
+.photo-thumb { width: 112px; height: 68px; border-radius: 9px; overflow: hidden; flex: none; background: var(--field); }
+.photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-meta { display: grid; gap: 3px; align-content: center; min-width: 0; }
+.photo-meta strong { font-size: 12px; color: var(--text); }
+.photo-meta span { font-size: 10px; color: var(--muted); }
+.photo-chips { display: flex; gap: 5px; margin-top: 4px; }
+.photo-chip { width: 18px; height: 18px; border-radius: 6px; border: 1px solid rgba(255,255,255,.18); }
+@media (max-width: 660px) {
+  .photo-row { grid-template-columns: 1fr; }
+  .photo-thumb { width: 84px; height: 56px; }
+}
+
+.provider-group-label {
+  padding: 8px 4px 3px; font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted-2); font-weight: 600;
+}
+.provider-group-label:first-child { padding-top: 2px; }

@@ -552,6 +552,7 @@ async function loadTree(path = "", container = null) {
       return el("div", { class: "tree-node" }, [row]);
     });
     target.replaceChildren(...rows);
+    if (!container) $("tree").dataset.loaded = "1";
     if (!rows.length) target.replaceChildren(el("div", { class: "tree-loading", text: "Pasta vazia." }));
   } catch (error) {
     report(error);
@@ -564,6 +565,7 @@ async function openFile(path, row) {
     document.querySelectorAll(".tree-row.active").forEach((node) => node.classList.remove("active"));
     if (row) row.classList.add("active");
     $("fileEmpty").hidden = true;
+    $("filesPane").classList.add("has-file");
     $("fileContent").hidden = false;
     $("fileName").textContent = file.name;
     $("fileMeta").textContent = [formatBytes(file.size), file.truncated ? "truncado" : ""].filter(Boolean).join(" · ");
@@ -687,7 +689,6 @@ function hexAlpha(color, alpha) {
 
 function applyTheme(record) {
   const root = document.documentElement;
-  const bg = $("appBg");
   const colors = (record && record.colors) || null;
   for (const variable of Object.keys(THEME_VARS)) root.style.removeProperty(variable);
   ["--accent-soft", "--accent-border", "--accent-2", "--glow-1", "--glow-2"].forEach((name) => root.style.removeProperty(name));
@@ -696,8 +697,9 @@ function applyTheme(record) {
   if (!colors) {
     root.style.removeProperty("--user-bubble");
     root.style.removeProperty("--user-text");
-    bg.style.backgroundImage = "";
-    root.style.setProperty("--bg-dim", "0");
+    root.style.removeProperty("--bg-image");
+    root.style.removeProperty("--bg-wash");
+    root.dataset.photo = "off";
     return;
   }
   for (const [variable, key] of Object.entries(THEME_VARS)) {
@@ -720,11 +722,41 @@ function applyTheme(record) {
     root.style.setProperty("--glow-1", hexAlpha(colors.accent, "1f"));
     root.style.setProperty("--glow-2", hexAlpha(colors.accent, "12"));
   }
-  root.style.setProperty("--bg-dim", record.background_image ? String(record.background_dim ?? 0.5) : "0");
-  root.dataset.themeName = record.name || "";
-  bg.style.backgroundImage = record.background_image
-    ? 'url("/api/background?theme=' + encodeURIComponent(record.id) + '")'
-    : "";
+  applyBackground(record);
+}
+
+/* Foto de fundo + color cast. O véu (background_dim 0-0.85) escurece a foto
+   até o texto continuar legível; as superfícies da interface ficam translúcidas
+   para a foto aparecer nas bordas sem atravessar a leitura. */
+function applyBackground(record) {
+  const root = document.documentElement;
+  const image = record && record.background_image;
+  const colors = (record && record.colors) || {};
+  if (!image) {
+    root.style.removeProperty("--bg-image");
+    root.style.removeProperty("--bg-wash");
+    root.style.removeProperty("--photo-fade");
+    root.dataset.photo = "off";
+    return;
+  }
+  const dim = Math.min(0.85, Math.max(0, Number(record.background_dim ?? 0.2)));
+  const base = colors.window || "#08090c";
+  const light = isLightColor(base);
+  if (record.background_url) {
+    root.style.setProperty("--bg-image", 'url("' + String(record.background_url).replace(/"/g, "%22") + '")');
+  } else {
+    root.style.setProperty("--bg-image", 'url("/api/background?theme=' + encodeURIComponent(record.id || "") + '")');
+  }
+  // tema claro: o véu não escurece, ele lava a foto no tom do papel
+  const top = (light ? 0.22 : 0.30) + dim * 0.55;
+  const bottom = (light ? 0.34 : 0.45) + dim * 0.5;
+  root.style.setProperty(
+    "--bg-wash",
+    "linear-gradient(" + hexAlpha(base, clamp01(top)) + ", " + hexAlpha(base, clamp01(bottom)) + ")"
+  );
+  // quanto a superfície se abre para a foto aparecer
+  root.style.setProperty("--photo-fade", light ? "0.20" : "0.12");
+  root.dataset.photo = "on";
 }
 
 /* ------------------------------------------------------------------ events */
@@ -926,8 +958,8 @@ async function refresh() {
   try {
     adopt(await api("/api/state"));
     render();
-    renderThemeOptions();
     if (!$("settingsModal").hidden) renderSettings();
+    renderThemeOptions();
   } catch (error) {
     report(error);
   }
@@ -967,6 +999,7 @@ async function send() {
 async function openSession(id) {
   try {
     await api("/api/session/open", { id });
+    if (drawerOpen("sidebar")) setCollapsed("sidebar", true);
     await refresh();
   } catch (error) {
     report(error);
@@ -976,6 +1009,7 @@ async function openSession(id) {
 async function newSession() {
   try {
     await api("/api/session/new", {});
+    if (drawerOpen("sidebar")) setCollapsed("sidebar", true);
     state.streaming = null;
     state.runningTools.clear();
     state.lastPlan = null;
@@ -1027,6 +1061,9 @@ async function approve(id, decision) {
 
 async function setApproval(level) {
   const current = (state.data && state.data.config.approval) || "ask";
+  /* o menu some no instante do clique — a decisão não deixa nada aberto */
+  closePopover("accessMenu");
+  if (level === current) return;
   if (level === "full" && current !== "full") {
     const ok = await confirmAction({
       title: "Ativar acesso total?",
@@ -1043,11 +1080,26 @@ async function setApproval(level) {
     if (state.data) state.data.config = data.config;
     renderHeader();
     renderSettings();
-    closePopover("accessMenu");
     toast((ACCESS[level] || ACCESS.ask).title);
   } catch (error) {
     report(error);
   }
+}
+
+
+/* Ajustes: o modal precisa do estado carregado; abrir antes disso deixava a
+   lista de provedores e o grid de temas vazios (parecia "sem conteúdo"). */
+async function openSettings(tab) {
+  if (!state.data) {
+    try {
+      await refresh();
+    } catch (error) {
+      report(error);
+    }
+  }
+  renderSettings();
+  openModal("settingsModal");
+  if (tab) switchSettingsTab(tab);
 }
 
 /* Diálogo de confirmação reaproveitado por ações destrutivas. */
@@ -1161,10 +1213,30 @@ function rememberLayout() {
   }
 }
 
+/* Gaveta aberta = painel recolhido em tela estreita. */
+function drawerOpen(which) {
+  if (!isOverlayOpen()) return false;
+  return $("app").classList.contains(which === "sidebar" ? "sidebar-collapsed" : "panel-collapsed");
+}
+
+function closeDrawers() {
+  let closed = false;
+  if (drawerOpen("sidebar")) {
+    setCollapsed("sidebar", true);
+    closed = true;
+  }
+  if (drawerOpen("panel")) {
+    setCollapsed("panel", true);
+    closed = true;
+  }
+  if (closed) rememberLayout();
+  return closed;
+}
+
 function syncScrim() {
   const modal = document.querySelector(".modal:not([hidden])");
-  const overlay = !modal && isOverlayOpen();
-  $("scrim").hidden = !modal && !overlay && !state.openPopover;
+  const drawer = !modal && !state.openPopover && isOverlayOpen();
+  $("scrim").hidden = !modal && !drawer && !state.openPopover;
   /* Só sombreia quando a gaveta cobre o texto (abaixo de 1240px) e nunca desfoca. */
   $("scrim").classList.toggle("tint", !modal && window.innerWidth <= 1240);
 }
@@ -1180,13 +1252,7 @@ function dismissOverlays() {
     closeModal(modal.id);
     return;
   }
-  if (!$("app").classList.contains("sidebar-collapsed") && window.matchMedia("(max-width: 960px)").matches) {
-    setCollapsed("sidebar", true);
-    return;
-  }
-  if (!$("app").classList.contains("panel-collapsed") && window.matchMedia("(max-width: 1240px)").matches) {
-    setCollapsed("panel", true);
-  }
+  closeDrawers();
 }
 
 function isOverlayOpen() {
@@ -1209,10 +1275,20 @@ function setPanelTab(tab) {
   $("previewTab").setAttribute("aria-selected", String(preview));
   $("filesPane").hidden = preview;
   $("previewPane").hidden = !preview;
+  if (!preview && !$("tree").dataset.loaded) loadTree();
 }
 
 function openModal(id) {
-  $(id).hidden = false;
+  closeDrawers();
+  const node = $(id);
+  node.hidden = false;
+  /* fechar ao clicar em qualquer área livre do diálogo */
+  if (!node.dataset.wired) {
+    node.dataset.wired = "1";
+    node.addEventListener("click", (event) => {
+      if (event.target === node) closeModal(id);
+    });
+  }
   syncScrim();
 }
 
@@ -1236,6 +1312,7 @@ function autosize() {
 function renderSettings() {
   const data = state.data;
   if (!data) return;
+  renderThemeGrid();
   const config = data.config;
   $("settingApproval").value = config.approval || "ask";
   $("settingPlan").checked = !!config.plan_mode;
@@ -1244,23 +1321,42 @@ function renderSettings() {
   $("settingWorkspace").value = config.workspace || "";
   const providers = data.providers || [];
   const activeId = state.editingProvider || data.active_provider;
-  $("providerList").replaceChildren(
-    ...providers.map((provider) =>
-      el("button", {
-        class: "provider-row" + (provider.id === activeId ? " active" : ""),
-        type: "button",
-        onclick: () => {
-          state.editingProvider = provider.id;
-          renderSettings();
-        },
-      }, [
-        el("span", { text: provider.name || provider.id }),
-        el("small", {
-          text: (provider.has_key ? "chave salva" : "sem chave") + (provider.id === data.active_provider ? " · ativo" : ""),
-        }),
-      ])
-    )
-  );
+  // nuvem, local e personalizado: os rótulos existem para o usuário não
+  // procurar um provedor no lugar errado da lista
+  const GROUPS = [
+    ["cloud", "Nuvem"],
+    ["local", "Na máquina"],
+    ["custom", "Personalizado"],
+  ];
+  const groupOf = (provider) => {
+    const value = String(provider.group || "");
+    if (GROUPS.some(([key]) => key === value)) return value;
+    return /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(String(provider.base_url || "")) ? "local" : "cloud";
+  };
+  const rows = [];
+  for (const [key, label] of GROUPS) {
+    const items = providers.filter((provider) => groupOf(provider) === key);
+    if (!items.length) continue;
+    rows.push(el("div", { class: "provider-group-label", text: label }));
+    for (const provider of items) {
+      rows.push(
+        el("button", {
+          class: "provider-row" + (provider.id === activeId ? " active" : ""),
+          type: "button",
+          onclick: () => {
+            state.editingProvider = provider.id;
+            renderSettings();
+          },
+        }, [
+          el("span", { text: provider.name || provider.id }),
+          el("small", {
+            text: (provider.has_key ? "chave salva" : "sem chave") + (provider.id === data.active_provider ? " · ativo" : ""),
+          }),
+        ])
+      );
+    }
+  }
+  $("providerList").replaceChildren(...rows);
   const provider = providers.find((item) => item.id === activeId) || providers[0];
   if (provider) {
     $("providerId").value = provider.id;
@@ -1273,7 +1369,6 @@ function renderSettings() {
     $("providerClearKey").checked = false;
     $("providerModels").value = (provider.models || []).join("\n");
   }
-  renderThemeGrid();
 }
 
 function renderThemeGrid() {
@@ -1334,6 +1429,122 @@ function renderThemeOptions() {
       ]);
     })
   );
+}
+
+/* ---------------------------------------------------- tema a partir de foto */
+const PHOTO_LIMIT = 8 * 1024 * 1024;
+
+function clamp01(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.round(Math.min(1, Math.max(0, number)) * 100) / 100;
+}
+
+function isLightColor(color) {
+  const hex = String(color || "").trim();
+  const short = hex.match(/^#(.)(.)(.)$/);
+  const full = hex.match(/^#(..)(..)(..)$/);
+  const parts = short ? [short[1], short[2], short[3]] : full ? [full[1], full[2], full[3]] : null;
+  if (!parts) return false;
+  const [r, g, b] = parts.map((part) => parseInt(part.length === 1 ? part + part : part, 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
+}
+
+function photoStatus(text) {
+  const node = $("photoStatus");
+  if (node) node.textContent = text;
+}
+
+function showPhotoPreview(record) {
+  const box = $("photoPreview");
+  if (!box) return;
+  const colors = (record && record.colors) || {};
+  const palette = (record && record.palette) || {};
+  box.hidden = false;
+  box.replaceChildren(
+    el("div", { class: "photo-thumb" }, [
+      el("img", { alt: "Foto de fundo escolhida", src: backgroundSrc(record) }),
+    ]),
+    el("div", { class: "photo-meta" }, [
+      el("strong", { text: record ? record.name : "" }),
+      el("span", { text: "Cores retiradas da foto" }),
+      el("div", { class: "photo-chips" }, [
+        palette.dark, palette.average, palette.vivid, palette.light, colors.content, colors.accent,
+      ].filter(Boolean).map((color) => el("span", { class: "photo-chip", title: color, style: "background:" + color }))),
+    ])
+  );
+}
+
+function backgroundSrc(record) {
+  if (!record) return "";
+  if (record.background_url) return record.background_url;
+  if (record.id) return "/api/background?theme=" + encodeURIComponent(record.id);
+  return "";
+}
+
+async function uploadPhoto(file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type || "")) {
+    report(new Error("escolha um arquivo de imagem"));
+    return;
+  }
+  if (file.size > PHOTO_LIMIT) {
+    report(new Error("a foto é grande demais (máximo 8 MB)"));
+    return;
+  }
+  const form = new FormData();
+  form.append("photo", file, file.name || "foto.png");
+  form.append("count", "4");
+  photoStatus("Lendo as cores da foto…");
+  try {
+    const response = await fetch("/api/theme/photo", {
+      method: "POST",
+      headers: { "X-Harness": "1", Accept: "application/json" },
+      credentials: "same-origin",
+      body: form,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "não foi possível gerar os temas");
+    // a rota devolve a lista de temas gerados
+    const themes = Array.isArray(payload) ? payload : payload.themes || [];
+    if (!themes.length) throw new Error("a foto não gerou temas");
+    if (state.data) {
+      const known = new Set((state.data.themes || []).map((theme) => theme.id));
+      state.data.themes = (state.data.themes || []).concat(themes.filter((theme) => !known.has(theme.id)));
+      state.data.theme_options = themes;
+    }
+    renderThemeGrid();
+    renderThemeOptions();
+    showPhotoPreview(themes[0]);
+    closeModal("settingsModal");
+    openModal("themeModal");
+    photoStatus(
+      themes.length + (themes.length === 1 ? " tema pronto. Escolha para aplicar." : " temas prontos. Escolha um para aplicar.")
+    );
+  } catch (error) {
+    photoStatus("Não foi possível usar essa foto.");
+    report(error);
+  }
+}
+
+async function photoFromUrl(url) {
+  const value = String(url || "").trim();
+  if (!/^https?:\/\//i.test(value)) {
+    report(new Error("cole uma URL http(s) da foto"));
+    return;
+  }
+  photoStatus("Pedindo ao agente para buscar a foto e gerar os temas…");
+  try {
+    await api("/api/run", {
+      text:
+        "Use a ferramenta theme com action=photo e photo=\"" + value + "\" e count=4 para gerar os temas " +
+        "a partir dessa foto. Depois me diga em uma linha quantos temas você criou.",
+    });
+    $("photoUrl").value = "";
+  } catch (error) {
+    photoStatus("Não foi possível pedir a foto ao agente.");
+    report(error);
+  }
 }
 
 async function applyThemeId(id) {
@@ -1507,6 +1718,7 @@ function bind() {
     if (document.querySelector(".modal:not([hidden])")) return;
     dismissOverlays();
   });
+
   $("filesTab").addEventListener("click", () => setPanelTab("files"));
   $("previewTab").addEventListener("click", () => setPanelTab("preview"));
   $("refreshPanel").addEventListener("click", () => {
@@ -1538,10 +1750,7 @@ function bind() {
     }
   });
   $("finishSelection").addEventListener("click", finishSelection);
-  $("openSettings").addEventListener("click", () => {
-    openModal("settingsModal");
-    renderSettings();
-  });
+  $("openSettings").addEventListener("click", () => openSettings());
   $("modelButton").addEventListener("click", () => {
     openModal("modelModal");
     $("modelSearch").value = "";
@@ -1551,9 +1760,7 @@ function bind() {
   $("modelSearch").addEventListener("input", renderModels);
   $("manageProviders").addEventListener("click", () => {
     closeModal("modelModal");
-    openModal("settingsModal");
-    switchSettingsTab("provider");
-    renderSettings();
+    openSettings("provider");
   });
   $("settingsNav").addEventListener("click", (event) => {
     const button = event.target.closest("[data-settings-tab]");
@@ -1571,6 +1778,36 @@ function bind() {
     card.addEventListener("mousedown", (event) => event.stopPropagation())
   );
   $("saveSettings").addEventListener("click", saveSettings);
+  $("photoInput").addEventListener("change", (event) => uploadPhoto(event.target.files && event.target.files[0]));
+  $("photoUrlGo").addEventListener("click", () => photoFromUrl($("photoUrl").value));
+  $("photoUrl").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") photoFromUrl($("photoUrl").value);
+  });
+  const drop = $("photoDrop");
+  if (drop) {
+    drop.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        $("photoInput").click();
+      }
+    });
+    ["dragenter", "dragover"].forEach((name) =>
+      drop.addEventListener(name, (event) => {
+        event.preventDefault();
+        drop.classList.add("over");
+      })
+    );
+    ["dragleave", "drop"].forEach((name) =>
+      drop.addEventListener(name, (event) => {
+        event.preventDefault();
+        drop.classList.remove("over");
+      })
+    );
+    drop.addEventListener("drop", (event) => {
+      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file) uploadPhoto(file);
+    });
+  }
   $("settingApproval").addEventListener("change", () => setApproval($("settingApproval").value));
   $("providerForm").addEventListener("submit", saveProvider);
   $("fetchModels").addEventListener("click", fetchModels);
@@ -1706,8 +1943,7 @@ function bind() {
       $("togglePanel").click();
     } else if (meta && event.key === ",") {
       event.preventDefault();
-      openModal("settingsModal");
-      renderSettings();
+      openSettings();
     } else if (event.key === "Escape") {
       dismissOverlays();
     }

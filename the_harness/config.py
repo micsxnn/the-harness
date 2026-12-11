@@ -22,6 +22,7 @@ PROVIDER_PRESETS: list[dict[str, Any]] = [
     {
         "id": "numes",
         "name": "Numes",
+        "group": "cloud",
         "base_url": "https://api.numes.ai/api/v1",
         "models": ["deepseek/deepseek-v4.1-flash:free"],
         "api_key": "",
@@ -29,36 +30,113 @@ PROVIDER_PRESETS: list[dict[str, Any]] = [
     {
         "id": "openai",
         "name": "OpenAI",
+        "group": "cloud",
         "base_url": "https://api.openai.com/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "group": "cloud",
+        "base_url": "https://api.deepseek.com/v1",
+        "models": ["deepseek-chat", "deepseek-reasoner"],
+        "api_key": "",
+    },
+    {
+        "id": "google",
+        "name": "Google Gemini",
+        "group": "cloud",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "models": [],
         "api_key": "",
     },
     {
         "id": "openrouter",
         "name": "OpenRouter",
+        "group": "cloud",
         "base_url": "https://openrouter.ai/api/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "groq",
+        "name": "Groq",
+        "group": "cloud",
+        "base_url": "https://api.groq.com/openai/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "mistral",
+        "name": "Mistral",
+        "group": "cloud",
+        "base_url": "https://api.mistral.ai/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "xai",
+        "name": "xAI (Grok)",
+        "group": "cloud",
+        "base_url": "https://api.x.ai/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "together",
+        "name": "Together AI",
+        "group": "cloud",
+        "base_url": "https://api.together.xyz/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "cerebras",
+        "name": "Cerebras",
+        "group": "cloud",
+        "base_url": "https://api.cerebras.ai/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "fireworks",
+        "name": "Fireworks AI",
+        "group": "cloud",
+        "base_url": "https://api.fireworks.ai/inference/v1",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "deepinfra",
+        "name": "DeepInfra",
+        "group": "cloud",
+        "base_url": "https://api.deepinfra.com/v1/openai",
+        "models": [],
+        "api_key": "",
+    },
+    {
+        "id": "perplexity",
+        "name": "Perplexity",
+        "group": "cloud",
+        "base_url": "https://api.perplexity.ai",
         "models": [],
         "api_key": "",
     },
     {
         "id": "anthropic",
         "name": "Anthropic",
+        "group": "cloud",
         "kind": "anthropic",
-        "base_url": "https://api.anthropic.com",
         "context_budget": 120_000,
+        "base_url": "https://api.anthropic.com",
         "models": ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"],
-        "api_key": "",
-    },
-    {
-        "id": "groq",
-        "name": "Groq",
-        "base_url": "https://api.groq.com/openai/v1",
-        "models": [],
         "api_key": "",
     },
     {
         "id": "ollama",
         "name": "Ollama (local)",
+        "group": "local",
         "base_url": "http://localhost:11434/v1",
         "models": [],
         "api_key": "ollama",
@@ -66,6 +144,7 @@ PROVIDER_PRESETS: list[dict[str, Any]] = [
     {
         "id": "lmstudio",
         "name": "LM Studio (local)",
+        "group": "local",
         "base_url": "http://localhost:1234/v1",
         "models": [],
         "api_key": "lm-studio",
@@ -73,6 +152,7 @@ PROVIDER_PRESETS: list[dict[str, Any]] = [
     {
         "id": "custom",
         "name": "Personalizado",
+        "group": "custom",
         "base_url": "https://api.example.com/v1",
         "models": [],
         "api_key": "",
@@ -165,6 +245,12 @@ class Config:
         for preset in PROVIDER_PRESETS:
             if preset["id"] not in existing:
                 merged["providers"].append(json.loads(json.dumps(preset)))
+        # quem já usava o app ganha o grupo (nuvem/local/personalizado) sem
+        # perder a chave nem a URL que configurou
+        groups = {preset["id"]: preset.get("group", "cloud") for preset in PROVIDER_PRESETS}
+        for entry in merged.get("providers", []):
+            if isinstance(entry, dict) and not entry.get("group"):
+                entry["group"] = groups.get(str(entry.get("id")), "custom")
         cfg.data = merged
         return cfg
 

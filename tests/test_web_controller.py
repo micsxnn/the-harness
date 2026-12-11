@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import struct
 import tempfile
 import time
 import unittest
+import zlib
 from pathlib import Path
 
 from the_harness.config import Config
@@ -35,6 +37,21 @@ class FakeProvider:
 
     def list_models(self):
         return ["model-a", "model-b"]
+
+
+def _png(width: int = 32, height: int = 24, color: tuple[int, int, int] = (200, 70, 50)) -> bytes:
+    """A tiny but valid RGB PNG, so the photo path runs for real."""
+    raw = bytearray()
+    for _ in range(height):
+        raw.append(0)
+        for _ in range(width):
+            raw.extend(color)
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
 
 
 class WebControllerTest(unittest.TestCase):
@@ -142,6 +159,30 @@ class WebControllerTest(unittest.TestCase):
         self.assertEqual(added["name"], "Meu Provedor")
         self.assertNotIn("api_key", added)
         self.controller.remove_provider(added["id"])
+
+    def test_photo_becomes_a_theme_with_its_palette(self) -> None:
+        themes = self.controller.themes_from_photo(_png(), "foto.png", count=4)
+        self.assertEqual([theme["id"] for theme in themes], ["meia-noite", "grafite", "mare", "luz"])
+        for theme in themes:
+            self.assertTrue(theme["background_image"])
+            self.assertTrue(Path(theme["background_image"]).is_file())
+            self.assertEqual(set(theme["palette"]), {"dark", "light", "vivid", "average"})
+            self.assertEqual(theme["photo_origin"], "upload")
+        state = self.controller.state()
+        self.assertEqual([theme["id"] for theme in state["theme_options"]], ["meia-noite", "grafite", "mare", "luz"])
+        # o id é reutilizado: uma segunda foto não cria "meia-noite-2"
+        again = self.controller.themes_from_photo(_png(color=(20, 90, 160)), "outra.png", count=2)
+        self.assertEqual([theme["id"] for theme in again], ["meia-noite", "grafite"])
+        applied = self.controller.apply_theme("meia-noite")
+        self.assertTrue(applied["background_image"])
+
+    def test_photo_rejects_empty_and_broken_files(self) -> None:
+        with self.assertRaises(WebError):
+            self.controller.themes_from_photo(b"", "vazio.png")
+        with self.assertRaises(WebError):
+            self.controller.themes_from_photo(b"\x89PNG\r\n\x1a\nquebrado", "ruim.png")
+        with self.assertRaises(WebError):
+            self.controller.themes_from_photo(b"x" * (9 * 1024 * 1024), "grande.png")
 
     def test_session_rename_and_open(self) -> None:
         current = self.controller.state()["session"]

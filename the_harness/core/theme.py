@@ -214,6 +214,18 @@ def _valid_image(value: Any) -> str | None:
     return str(path)
 
 
+def _valid_palette(value: Any) -> dict[str, str]:
+    """The colours a photo handed to the theme (all optional)."""
+    if not isinstance(value, dict):
+        return {}
+    palette: dict[str, str] = {}
+    for key in ("dark", "light", "vivid", "average"):
+        color = str(value.get(key) or "").strip()
+        if re.match(r"^#[0-9a-fA-F]{6}$", color):
+            palette[key] = color.lower()
+    return palette
+
+
 def _rgba(color: str, alpha: float) -> str:
     red, green, blue, _ = _rgb(color)
     return f"rgba({red}, {green}, {blue}, {alpha:.2f})"
@@ -243,8 +255,11 @@ def normalize_theme(spec: dict[str, Any] | None) -> dict[str, Any]:
     content = colors.get("content")
     if content and relative_luminance(content) > 0.45:
         base = dict(LIGHT)
+    # o que o tema escolheu (ou herdou da foto) sempre ganha dos padrões;
+    # só o que ninguém definiu cai na paleta base.
     for key, value in base.items():
-        colors.setdefault(key, value)
+        if not colors.get(key):
+            colors[key] = value
 
     # Derive a coherent surface scale from whatever the theme chose.
     content = colors["content"]
@@ -282,13 +297,20 @@ def normalize_theme(spec: dict[str, Any] | None) -> dict[str, Any]:
     except (TypeError, ValueError) as exc:
         raise ThemeError("background_dim precisa ser um número entre 0 e 0.85") from exc
 
-    return {
+    record: dict[str, Any] = {
         "name": name,
         "description": description,
         "colors": {key: colors[key] for key in COLORS_ORDER if key in colors},
         "background_image": _valid_image(spec.get("background_image")),
         "background_dim": dim,
     }
+    palette = _valid_palette(spec.get("palette"))
+    if palette:
+        record["palette"] = palette
+    origin = str(spec.get("photo_origin") or "").strip()[:40]
+    if origin:
+        record["photo_origin"] = origin
+    return record
 
 
 def to_palette(spec: dict[str, Any] | None, dark: bool = True) -> dict[str, str]:
@@ -325,10 +347,13 @@ class ThemeStore:
     def save(self, spec: dict[str, Any]) -> dict[str, Any]:
         theme = normalize_theme(spec)
         self.directory.mkdir(parents=True, exist_ok=True)
-        base = _slug(str(spec.get("id") or theme["name"]))
+        explicit = str(spec.get("id") or "").strip()
+        base = explicit if _ID_RE.match(explicit) else _slug(str(spec.get("id") or theme["name"]))
         theme_id = base
         suffix = 2
-        while (self.directory / f"{theme_id}.json").exists():
+        # um tema da foto se sobrepõe ao anterior da mesma foto, em vez de criar
+        # "meia-noite-2", "meia-noite-3"... a cada pedido
+        while (self.directory / f"{theme_id}.json").exists() and not explicit:
             theme_id = f"{base}-{suffix}"
             suffix += 1
         record = {**theme, "id": theme_id}
@@ -349,7 +374,7 @@ class ThemeStore:
             record = normalize_theme(data)
         except ThemeError:
             return None
-        record["id"] = str(data.get("id") or theme_id)
+        record["id"] = theme_id
         return record
 
     def list(self) -> list[dict[str, Any]]:

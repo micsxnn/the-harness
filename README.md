@@ -48,9 +48,10 @@ It is deliberately small and local-first:
 - **Persistent sessions** — sessions live on disk, with search, rename, and delete.
 - **Workspace panel** — a folder tree, a code viewer, and an embedded browser/preview. The agent can open either target for you.
 - **Element selection** — in preview mode, click one or more elements; **Done** turns the numbered selection into a composer draft so you describe each fix.
+- **Themes from a photo** — in **Settings → Appearance** pick a photo (file, drag-and-drop, or URL) and the app pulls its palette (darkest, lightest, and most vivid tone) and builds four Apple-style themes, each checked for WCAG contrast. The photo also becomes the wallpaper.
 - **Custom themes** — the agent proposes four live theme cards with validated colors, a chat palette, and an optional background photo. **Generate 4 more** asks for another batch.
 - **Headless mode** — the same runtime runs in a terminal, for scripts and CI.
-- **Any OpenAI-compatible provider**, plus the native Anthropic Messages API.
+- **17 ready providers** (Numes, OpenAI, DeepSeek, Google Gemini, OpenRouter, Groq, Mistral, xAI/Grok, Together, Cerebras, Fireworks, DeepInfra, Perplexity, Anthropic) grouped into **Cloud**, **On this machine** (Ollama, LM Studio), and **Custom** — plus any other OpenAI-compatible endpoint through its Base URL.
 
 ## Install
 
@@ -97,7 +98,9 @@ Use **“Fetch models”** to list the models exposed by the endpoint. Select on
 - The **Plan** toggle in the composer blocks `write`, `edit`, `bash`, and `webfetch`: the agent investigates and proposes a numbered plan, then waits for your go-ahead.
 - The workspace button at the bottom of the sidebar chooses the folder the agent can touch. Outside **Full access**, paths are sandboxed to it.
 - The right panel has **Folders** and **Preview** tabs. Preview accepts a local HTML file or an `http(s)` URL; **Select** enables click-to-select, multi-select, and numbered badges. **Done** inserts the numbered list into the composer (it does not send automatically).
-- **Themes** in **Settings** (or when the agent offers options) shows up to four live cards. Choosing one applies its palette, user/chat colors, and background photo; **Generate 4 more** asks the agent for another batch.
+- **Themes** in **Settings → Appearance** (or when the agent offers options) shows up to four live cards. Choosing one applies its palette, user/chat colors, and background photo; **Generate 4 more** asks the agent for another batch.
+- **Theme from a photo** sits at the bottom of that same tab: click **Choose photo**, drop an image, or paste a URL. The app extracts three colors (darkest, lightest, and most vivid by saturation and luminance) and builds **Meia-noite**, **Grafite**, **Maré**, and **Luz do dia**, each with its contrast checked. That photo becomes the wallpaper and the surfaces turn translucent just enough to show it. You can also type “download a photo from the web and build themes from it”: the agent uses the `theme` tool with `action=photo`.
+- **Providers** are grouped into **Cloud** and **On this machine**; if your endpoint is not listed, pick **Custom** and fill in its Base URL — anything that speaks `/chat/completions` works.
 
 ## Headless mode
 

@@ -48,9 +48,10 @@ Ele é propositalmente pequeno e local-first:
 - **Sessões persistentes** — as sessões ficam no disco, com busca, renomeação e exclusão.
 - **Painel de workspace** — árvore de pastas, visualizador de código e navegador/preview embutido. O agente pode abrir o alvo para você.
 - **Seleção de elementos** — no preview, clique em um ou mais elementos; **Concluir** transforma a seleção numerada em rascunho no compositor para você descrever cada ajuste.
+- **Temas a partir de uma foto** — em **Ajustes → Aparência** você escolhe uma foto (arquivo, arrastar ou URL) e o app tira a paleta dela (tom escuro, claro e cor de acento) e monta quatro temas no estilo de interface da Apple, todos com contraste WCAG conferido. A foto também vira o papel de parede.
 - **Temas personalizados** — o agente propõe quatro cartões ao vivo com cores validadas, paleta do chat e foto de fundo opcional. **Gerar mais 4** pede outra leva.
 - **Modo headless** — o mesmo runtime roda no terminal, para scripts e CI.
-- **Qualquer provedor compatível com OpenAI**, além da API nativa de Messages da Anthropic.
+- **17 provedores prontos** (Numes, OpenAI, DeepSeek, Google Gemini, OpenRouter, Groq, Mistral, xAI/Grok, Together, Cerebras, Fireworks, DeepInfra, Perplexity e Anthropic), agrupados em **Nuvem**, **Na máquina** (Ollama, LM Studio) e **Personalizado**, além de qualquer outro endpoint compatível com OpenAI pela Base URL.
 
 ## Instalação
 
@@ -97,7 +98,9 @@ Use **“Buscar modelos”** para listar os modelos expostos pelo endpoint. Sele
 - O botão **Plano** no compositor desliga `write`, `edit`, `bash` e `webfetch`: o agente investiga e propõe um plano numerado, então espera sua liberação.
 - O botão de workspace, na parte inferior da barra lateral, escolhe a pasta que o agente pode tocar. Fora do **Acesso total**, os caminhos ficam restritos a ela.
 - O painel direito tem as abas **Pastas** e **Preview**. O preview aceita um HTML local ou uma URL `http(s)`; **Selecionar** ativa clique, multi-seleção e badges numerados. **Concluir** insere a lista numerada no compositor (não envia sozinho).
-- **Temas** em **Ajustes** (ou quando o agente oferece opções) mostra até quatro cartões ao vivo. Escolher um aplica paleta, cores do chat/usuário e foto de fundo; **Gerar mais 4** pede outra leva.
+- **Temas** em **Ajustes → Aparência** (ou quando o agente oferece opções) mostra até quatro cartões ao vivo. Escolher um aplica paleta, cores do chat/usuário e foto de fundo; **Gerar mais 4** pede outra leva.
+- **Tema a partir de uma foto** fica no fim da mesma aba: clique na área **Escolher foto**, arraste uma imagem ou cole uma URL. O app extrai três cores (a mais escura, a mais clara e a mais viva, medida por saturação e luminância) e monta **Meia-noite**, **Grafite**, **Maré** e **Luz do dia**, cada um com contraste conferido. A mesma foto passa a ser o papel de parede e as superfícies ficam translúcidas só o bastante para ela aparecer. Se preferir, escreva no chat “baixe uma foto da web e gere temas a partir dela”: o agente usa a ferramenta `theme` com `action=photo`.
+- **Provedores** ficam agrupados em **Nuvem** e **Na máquina**; se o seu endpoint não estiver na lista, escolha **Personalizado** e informe a Base URL — tudo o que fala o protocolo de `/chat/completions` funciona.
 
 ## Modo headless
 

@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import io
 import json
+import struct
 import tempfile
 import threading
 import time
 import unittest
 import urllib.error
 import urllib.request
+import zlib
 from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.parse import quote
@@ -19,6 +21,20 @@ from the_harness.web import server as web_server
 from the_harness.web.controller import WebController
 
 TOKEN = "token-de-teste-123"
+
+
+def _png(width: int = 16, height: int = 12, color: tuple[int, int, int] = (40, 120, 200)) -> bytes:
+    raw = bytearray()
+    for _ in range(height):
+        raw.append(0)
+        for _ in range(width):
+            raw.extend(color)
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
 
 
 class FakeAgent:
@@ -184,6 +200,49 @@ class WebServerTest(unittest.TestCase):
         except urllib.error.HTTPError as exc:
             status = exc.code
         self.assertEqual(status, 403)
+
+    def upload(self, boundary: str, parts: list[tuple[str, str, bytes]]) -> tuple[int, bytes]:
+        body = b""
+        for name, filename, payload in parts:
+            body += b"--" + boundary.encode() + b"\r\n"
+            disposition = f'Content-Disposition: form-data; name="{name}"'
+            if filename:
+                disposition += f'; filename="{filename}"'
+            body += disposition.encode() + b"\r\n"
+            if filename:
+                body += b"Content-Type: image/png\r\n"
+            body += b"\r\n" + payload + b"\r\n"
+        body += b"--" + boundary.encode() + b"--\r\n"
+        request = urllib.request.Request(self.base + "/api/theme/photo", data=body, method="POST")
+        request.add_header("X-Harness", "1")
+        request.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+        try:
+            with self.opener.open(request, timeout=5) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+
+    def test_photo_upload_returns_themes_and_a_wallpaper(self) -> None:
+        self.login()
+        status, body = self.upload("fronteira", [("photo", "foto.png", _png()), ("count", "", b"4")])
+        self.assertEqual(status, 200)
+        themes = json.loads(body)
+        self.assertEqual([theme["id"] for theme in themes], ["meia-noite", "grafite", "mare", "luz"])
+        status, image = self.request(f"/api/background?theme={themes[0]['id']}")
+        self.assertEqual(status, 200)
+        self.assertTrue(image.startswith(b"\x89PNG"))
+        status, state = self.request("/api/state")
+        self.assertEqual(len(json.loads(state)["theme_options"]), 4)
+
+    def test_photo_upload_rejects_bad_input(self) -> None:
+        self.login()
+        status, _ = self.upload("fronteira", [("photo", "quebrado.png", b"nao-e-uma-foto")])
+        self.assertEqual(status, 400)
+        status, _ = self.upload("fronteira", [("count", "", b"4")])
+        self.assertEqual(status, 400)
+        status, body = self.request("/api/theme/photo", {})
+        self.assertEqual(status, 400)
+        self.assertIn("multipart", body.decode())
 
     def test_invalid_json_is_reported(self) -> None:
         self.login()

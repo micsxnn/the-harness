@@ -27,7 +27,8 @@ from ..config import Config
 from ..core.preview import PreviewError
 from ..core.provider import ProviderError
 from ..version import APP_NAME, APP_VERSION
-from .controller import WebController, WebError
+from . import controller as controller_module
+from .controller import PHOTO_LIMIT, WebController, WebError
 from .pages import origin_page
 
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
@@ -41,6 +42,36 @@ IMAGE_TYPES = {
     ".gif": "image/gif",
     ".avif": "image/avif",
 }
+
+
+def _parse_multipart(raw: bytes, boundary: str) -> tuple[bytes | None, str, dict[str, str]]:
+    """Minimal multipart parser: one file part plus small text fields."""
+    marker = b"--" + boundary.encode("latin-1")
+    data: bytes | None = None
+    filename = ""
+    fields: dict[str, str] = {}
+    for chunk in raw.split(marker):
+        if not chunk or chunk in (b"--", b"--\r\n"):
+            continue
+        chunk = chunk[2:] if chunk.startswith(b"\r\n") else chunk
+        head, _, body = chunk.partition(b"\r\n\r\n")
+        if not _:
+            continue
+        if body.endswith(b"\r\n"):
+            body = body[:-2]
+        headers = head.decode("latin-1", errors="replace")
+        name_match = re.search(r'name="([^"]*)"', headers)
+        file_match = re.search(r'filename="([^"]*)"', headers)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        if file_match is not None:
+            if name == "photo" or data is None:
+                data = body
+                filename = file_match.group(1)
+        else:
+            fields[name] = body.decode("utf-8", errors="replace")
+    return data, filename, fields
 
 
 def _mime(path: Path) -> str:
@@ -111,6 +142,17 @@ class HarnessHandler(BaseHTTPRequestHandler):
 
     def _error(self, message: str, status: int = 400) -> None:
         self._json({"error": message}, status)
+
+    def _raw_body(self, limit: int) -> bytes:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise WebError("tamanho inválido")
+        if length <= 0:
+            raise WebError("nenhuma imagem recebida")
+        if length > limit:
+            raise WebError("a foto é grande demais (máximo 8 MB)", 413)
+        return self.rfile.read(length)
 
     def _body(self) -> dict[str, Any]:
         try:
@@ -368,7 +410,8 @@ class HarnessHandler(BaseHTTPRequestHandler):
             return
         try:
             self._guard_post()
-            body = self._body()
+            # o upload de foto chega como multipart e é lido pela própria rota
+            body = {} if path == "/api/theme/photo" else self._body()
             self._api_post(path, body)
         except WebError as exc:
             self._error(str(exc), exc.status)
@@ -409,6 +452,8 @@ class HarnessHandler(BaseHTTPRequestHandler):
             self._json(controller.resolve_approval(str(body.get("id") or ""), str(body.get("decision") or "")))
         elif path == "/api/theme":
             self._json(controller.apply_theme(str(body.get("id") or "")))
+        elif path == "/api/theme/photo":
+            self._upload_theme_photo(controller)
         elif path == "/api/selection":
             self._json(controller.set_selection(body.get("elements") or []))
         elif path == "/api/selection/clear":
@@ -419,6 +464,29 @@ class HarnessHandler(BaseHTTPRequestHandler):
             self._json(controller.clear_preview())
         else:
             self._error("não encontrado", 404)
+
+    def _upload_theme_photo(self, controller: Any) -> None:
+        """Receive a picture (multipart/form-data) and offer themes from it."""
+        content_type = self.headers.get("Content-Type") or ""
+        if not content_type.startswith("multipart/form-data"):
+            raise WebError("envie a foto como multipart/form-data")
+        raw = self._raw_body(controller_module.PHOTO_LIMIT + 65_536)
+        boundary = None
+        for part in content_type.split(";"):
+            name, _, value = part.strip().partition("=")
+            if name.lower() == "boundary":
+                boundary = value.strip().strip('"')
+        if not boundary:
+            raise WebError("upload sem boundary")
+        data, filename, fields = _parse_multipart(raw, boundary)
+        if data is None:
+            raise WebError("envie a foto como multipart/form-data")
+        try:
+            count = int(fields.get("count") or 4)
+            dim = float(fields.get("dim") or 0.55)
+        except ValueError as exc:
+            raise WebError("parâmetros do tema inválidos") from exc
+        self._json(controller.themes_from_photo(data, filename or "foto.png", count=count, dim=dim))
 
     # ------------------------------------------------------------------ DELETE
     def do_DELETE(self) -> None:  # noqa: N802

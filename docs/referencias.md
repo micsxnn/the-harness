@@ -132,6 +132,40 @@ A issue citada acima também serviu de referência para a hierarquia visual do
 painel: barra de endereço discreta, preview ocupando o espaço e seleção com
 destaque claro. A implementação CSS é original.
 
+### Interface da Apple — temas a partir de uma foto
+
+- Human Interface Guidelines, cor: <https://developer.apple.com/design/human-interface-guidelines/color>
+- HIG, materiais e profundidade: <https://developer.apple.com/design/human-interface-guidelines/materials>
+- HIG, modo escuro: <https://developer.apple.com/design/human-interface-guidelines/dark-mode>
+- Wallpaper e "tint" das superfícies: <https://support.apple.com/guide/mac-help/change-the-desktop-picture-mchlp1193/mac>
+
+O que foi estudado: como a Apple organiza uma paleta em torno de **uma imagem** —
+tons neutros derivados do fundo, o acento usado com parcimônia, superfícies em
+camadas com material translúcido e um véu que garante contraste do texto sobre o
+papel de parede, tanto no modo claro quanto no escuro.
+
+**O que o The Harness adotou:** seis "plantas" de tema (`meia-noite`, `grafite`,
+`maré`, `luz`, `papel`, `vinho`) em `core/theme_photo.py`. Cada uma recebe a
+paleta extraída da foto (`dark`, `light`, `vivid`, `average`) e decide quanto de
+cada tom entra nas superfícies — no tema claro o branco domina e a foto entra
+como tinta de 6 a 14%, para uma foto quente não virar um rosa berrante.
+**O que não foi usado:** nenhum asset, fonte, ícone ou código da Apple. Cores e
+proporções foram calculadas aqui e conferidas com a mesma fórmula de contraste
+WCAG já usada em `core/theme.py`. Apple e macOS são marcas da Apple Inc.; o The
+Harness não é afiliado a ela.
+
+### Decodificação de PNG em biblioteca padrão
+
+- Especificação do PNG (W3C): <https://www.w3.org/TR/png-3/>
+- Filtros de linha: <https://www.w3.org/TR/png-3/#9Filter-algorithms>
+- Quantização por cor: <https://en.wikipedia.org/wiki/Color_quantization>
+
+O `zlib` e o `struct` do Python já bastam para descomprimir e desfazer os filtros
+0–4 de um PNG de 8 bits (tipos de cor 0, 2, 3 e 6). Foi o caminho para tirar a
+paleta de uma foto sem instalar Pillow ou numpy. A escolha do acento pesa
+saturação e uma faixa de luminância confortável (0,15–0,6), para um azul quase
+preto ou um branco estourado não vencerem só por serem extremos.
+
 ## Interface web
 
 A interface web (`the_harness/web/`) foi escrita do zero, sem framework e sem etapa
@@ -160,6 +194,16 @@ implementação (variáveis CSS, grid, gavetas, popovers) é original.
   leitura e um indicador de contexto permanente no composer.
 - **Model Context Protocol (documentação de eventos)**: ideia de eventos tipados
   e reenvio a partir de um número de sequência, usada em `EventBus.since`.
+- **Endpoints dos provedores** (`config.py`): conferidos na documentação oficial de
+  cada API em 2026-12-11 — <https://platform.openai.com/docs/api-reference>,
+  <https://api-docs.deepseek.com>, <https://ai.google.dev/gemini-api/docs/openai>,
+  <https://openrouter.ai/docs>, <https://console.groq.com/docs>,
+  <https://docs.mistral.ai>, <https://docs.x.ai>, <https://docs.together.ai>,
+  <https://inference-docs.cerebras.ai>, <https://docs.fireworks.ai>,
+  <https://deepinfra.com/docs>, <https://docs.perplexity.ai>,
+  <https://docs.anthropic.com>, <https://docs.ollama.com>,
+  <https://lmstudio.ai/docs>. São só URLs e nomes de modelo públicos; cada chave
+  continua sendo do usuário e fica só no `config.json` (0600).
 
 ### O que o The Harness escreveu sozinho
 
@@ -171,6 +215,10 @@ implementação (variáveis CSS, grid, gavetas, popovers) é original.
 - `web/static/`: layout em grid com colunas fixas, gavetas responsivas, menu de
   nível de acesso, medidor de contexto com cartão de detalhes, modal de
   confirmação para acesso total e renderizador de Markdown próprio.
+- `core/theme_photo.py`: decodificador PNG próprio (zlib + struct), quantização
+  por cor, escolha de acento por saturação/luminância e seis plantas de tema no
+  estilo Apple; `theme` tool com `action=photo` e upload por `multipart/form-data`
+  em `POST /api/theme/photo`.
 
 ## Licenças e créditos
 
