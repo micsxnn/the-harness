@@ -16,6 +16,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from ..config import Config
+from ..core.theme import ThemeStore
 from ..core.agent import Agent, ApprovalGate
 from ..core.context import context_budget_for
 from ..core.plan import plan_from_arguments, plan_from_messages
@@ -23,13 +24,16 @@ from ..core.provider import make_provider
 from ..core.sessions import SessionStore, make_title
 from ..core.tools import Tools
 from ..core.workspace import Workspace, WorkspaceError
+from ..paths import themes_dir
 from .chat import ChatView
 from .composer import Composer
 from .icons import icon
 from .plan import PlanPanel
 from .settings import SettingsWindow
 from .sidebar import Sidebar
+from .theme_picker import ThemePicker
 from .widgets import icon_button
+from .workspace import WorkspacePanel
 from ..version import APP_NAME
 
 
@@ -48,6 +52,9 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self._settings_window: SettingsWindow | None = None
         self._context_budget = context_budget_for(config.active_provider)
         self._last_usage = 0
+        self._theme_store = getattr(theme_manager, "store", None) or ThemeStore(themes_dir())
+        self._theme_picker: ThemePicker | None = None
+        self._theme_options: list[dict[str, Any]] = []
 
         width = int(config.data.get("window_width") or 1240)
         height = int(config.data.get("window_height") or 800)
@@ -62,6 +69,12 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self.composer.set_approval(config.approval)
         if not config.data.get("sidebar_visible", True):
             self.sidebar.set_visible(False)
+        self.workspace_panel.set_visible(bool(config.data.get("workspace_panel_visible", True)))
+        custom_id = str(config.data.get("custom_theme") or "")
+        if custom_id:
+            record = self._theme_store.load(custom_id)
+            if record is not None:
+                self.theme.set_custom(record)
 
         self._restore_session()
         GLib.timeout_add(45, self._drain_events)
@@ -91,6 +104,10 @@ class HarnessWindow(Gtk.ApplicationWindow):
             "panel-left-open", "Mostrar ou ocultar a barra lateral (Ctrl+B)", 17, self.toggle_sidebar
         )
         header.pack_start(self.sidebar_button)
+        self.panel_button = icon_button(
+            "panel-right", "Mostrar ou ocultar pastas e preview", 17, self.toggle_workspace_panel
+        )
+        header.pack_start(self.panel_button)
 
         title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         title_box.set_valign(Gtk.Align.CENTER)
@@ -195,6 +212,14 @@ class HarnessWindow(Gtk.ApplicationWindow):
         composer_clamp.set_child(composer_wrap)
         content.append(composer_clamp)
 
+        self.workspace_panel = WorkspacePanel(
+            self._workspace_path(),
+            self._selection_to_composer,
+            on_generate_theme=self._ask_more_themes,
+            on_close=self.toggle_workspace_panel,
+        )
+        split.append(self.workspace_panel)
+
     # --------------------------------------------------------------- helpers
     def _toast(self, text: str) -> None:
         toast = Adw.Toast.new(text)
@@ -248,6 +273,8 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self._context_budget = context_budget_for(self._active_provider())
         self._update_header()
         self._refresh_sidebar()
+        if hasattr(self, "workspace_panel"):
+            self.workspace_panel.set_workspace(self._workspace_path())
 
     # -------------------------------------------------------------- sessions
     def _restore_session(self) -> None:
@@ -393,6 +420,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
             self._session["workspace"] = str(self.config.workspace)
             self.store.save(self._session)
         self.sidebar.set_workspace(str(self.config.workspace))
+        self.workspace_panel.set_workspace(str(self.config.workspace))
         self._update_header()
         if not (self._session or {}).get("messages"):
             self.chat.show_empty(self._has_provider())
@@ -424,6 +452,7 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self.composer.set_plan(self.config.plan_mode)
         self.sidebar.set_workspace(str(self.config.workspace))
         self._context_budget = context_budget_for(self._active_provider())
+        self.workspace_panel.set_workspace(str(self.config.workspace))
         self._update_header()
         if self._session is not None and not self._session.get("messages"):
             self.chat.show_empty(self._has_provider())
@@ -582,9 +611,15 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self._gate = ApprovalGate()
 
         allowlist = self._allowlists.setdefault(session["id"], set())
+        tools = Tools(
+            workspace,
+            theme_store=self._theme_store,
+            on_event=self._queue.put,
+            selection=self.workspace_panel.selection_state,
+        )
         agent = Agent(
             make_provider(provider, self.config.active_model, key),
-            Tools(workspace),
+            tools,
             emit=self._queue.put,
             cancel=self._cancel,
             approval_mode=self.config.approval,
@@ -673,6 +708,23 @@ class HarnessWindow(Gtk.ApplicationWindow):
                 lambda decision, cid=call_id: self._gate.resolve(cid, decision),
                 remember=bool(event.get("remember", True)),
             )
+        elif kind == "preview_open":
+            self.workspace_panel.set_visible(True)
+            self.config.data["workspace_panel_visible"] = True
+            self.workspace_panel.open_target(event.get("target") or {})
+        elif kind == "browser_open":
+            self.workspace_panel.set_visible(True)
+            self.config.data["workspace_panel_visible"] = True
+            self.workspace_panel.open_url(str(event.get("url") or ""))
+        elif kind == "preview_select":
+            self.workspace_panel.set_visible(True)
+            self.workspace_panel.start_selection()
+        elif kind == "preview_clear":
+            self.workspace_panel.clear_selection()
+        elif kind == "theme_options":
+            self._show_theme_options(event.get("themes") or [])
+        elif kind == "theme_apply":
+            self._apply_theme_record(event.get("theme") or {})
         elif kind == "error":
             self.chat.error(str(event.get("message") or "Erro inesperado"))
         elif kind == "run_done":
@@ -697,6 +749,56 @@ class HarnessWindow(Gtk.ApplicationWindow):
         self.sidebar.set_visible(visible)
         self.config.data["sidebar_visible"] = visible
         self.config.save()
+
+    def toggle_workspace_panel(self) -> None:
+        visible = not self.workspace_panel.get_visible()
+        self.workspace_panel.set_visible(visible)
+        self.config.data["workspace_panel_visible"] = visible
+        self.config.save()
+
+    def _selection_to_composer(self, text: str, elements: list[dict[str, str]]) -> None:
+        if not text:
+            return
+        existing = self.composer.text().strip()
+        block = (existing + "\n\n" if existing else "") + text
+        block += "\n\nDescreva o ajuste desejado para cada item acima."
+        self.composer.set_text(block)
+        self.composer.focus()
+        self._toast(f"{len(elements)} elemento(s) enviados para o rascunho")
+
+    def _show_theme_options(self, themes: list[dict[str, Any]]) -> None:
+        if not themes:
+            return
+        self._theme_options = themes
+        if self._theme_picker is None:
+            self._theme_picker = ThemePicker(self, self._ask_more_themes)
+        self._theme_picker.show_themes(themes, self._pick_theme)
+        self._toast(f"{len(themes)} opções de tema prontas")
+
+    def _pick_theme(self, theme_id: str) -> None:
+        record = self._theme_store.load(theme_id)
+        if record is None:
+            self._toast("Não encontrei esse tema.")
+            return
+        self._apply_theme_record(record)
+
+    def _apply_theme_record(self, record: dict[str, Any]) -> None:
+        if not record or not record.get("id"):
+            return
+        self.theme.set_custom(record)
+        self.config.data["custom_theme"] = record["id"]
+        self.config.save()
+        self._toast(f"Tema aplicado: {record.get('name') or record['id']}")
+
+    def _ask_more_themes(self) -> None:
+        if self._running:
+            self._toast("Pare a execução atual para gerar outros temas.")
+            return
+        self.send(
+            "Gere mais 4 opções de tema para o app. Pesquise referências reais (jogos, filmes, "
+            "marcas ou paletas), monte cada opção com cores legíveis e, se fizer sentido, uma imagem "
+            "de fundo; use a ferramenta theme com action=options e apresente as 4 opções no seletor."
+        )
 
     def _use_prompt(self, prompt: str) -> None:
         self.composer.set_text(prompt)

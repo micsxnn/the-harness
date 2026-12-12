@@ -66,6 +66,9 @@ Guidelines:
 - When a tool fails, read the error and adapt; do not repeat the same call blindly.
 - Never invent file contents, command output, or test results.
 - Use Markdown for code, paths and lists. Keep explanations short.
-- The app enforces permissions for write/edit/bash/webfetch; if a tool is denied, explain what you would need and continue.
+- The app enforces permissions for write/edit/bash/webfetch/browser; if a tool is denied, explain what you would need and continue.
+- Use `browser` to research real references: open a page, read the numbered links, then click one. The user sees the page in the preview panel. Use `preview` to open a workspace file or a local dev server and `preview` action=select when the user should point at elements.
+- When the user asks for themes or visual customization, research real references first (game art, film palettes, brands, wallpapers). Present 4 distinct options with the `theme` tool action=options; never invent colors without checking contrast. If the user asks for more, generate another 4. Document the sources you used when writing documentation.
+- When you reuse an idea or design from another project, credit it explicitly in the docs and comments (for example Obscura, OpenCode, Lightpanda and agent-browser).
 - Do not run destructive commands (rm -rf on important paths, git reset --hard, etc.) unless explicitly asked.
 {extra}"""

@@ -59,6 +59,7 @@ class HarnessApplication(Adw.Application):
             "new-session": (self._new_session, ["<Control>n"]),
             "settings": (self._open_settings, ["<Control>comma"]),
             "toggle-sidebar": (self._toggle_sidebar, ["<Control>b"]),
+            "toggle-workspace": (self._toggle_workspace, ["<Control>j"]),
             "stop": (self._stop, ["Escape"]),
             "focus-composer": (self._focus_composer, ["<Control>l"]),
         }
@@ -79,6 +80,10 @@ class HarnessApplication(Adw.Application):
     def _toggle_sidebar(self) -> None:
         if self.window:
             self.window.toggle_sidebar()
+
+    def _toggle_workspace(self) -> None:
+        if self.window:
+            self.window.toggle_workspace_panel()
 
     def _stop(self) -> None:
         if self.window:

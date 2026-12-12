@@ -1,0 +1,370 @@
+"""Agent-made themes: validated colors, readable contrast and a small store.
+
+The UI keeps its own base palettes here so the theme engine has no GTK
+dependency and can be tested (and used by the CLI) without a display.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+LIGHT = {
+    "window": "#f2f2f7",
+    "chrome": "#f7f7fa",
+    "sidebar": "#eeeef3",
+    "content": "#ffffff",
+    "card": "#ffffff",
+    "field": "#f4f4f7",
+    "code": "#f7f7f9",
+    "hover": "rgba(0, 0, 0, 0.055)",
+    "active": "rgba(0, 0, 0, 0.09)",
+    "text": "#1d1d1f",
+    "secondary": "#6e6e73",
+    "tertiary": "#8e8e93",
+    "border": "rgba(0, 0, 0, 0.09)",
+    "border_strong": "rgba(0, 0, 0, 0.16)",
+    "accent": "#0a84ff",
+    "accent_hover": "#0071e3",
+    "accent_soft": "rgba(10, 132, 255, 0.10)",
+    "accent_border": "rgba(10, 132, 255, 0.35)",
+    "selection": "rgba(10, 132, 255, 0.10)",
+    "danger": "#ff3b30",
+    "danger_soft": "rgba(255, 59, 48, 0.10)",
+    "success": "#34c759",
+    "warning": "#c77700",
+    "warning_soft": "rgba(255, 159, 10, 0.10)",
+    "warning_border": "rgba(255, 159, 10, 0.35)",
+    "shadow": "rgba(0, 0, 0, 0.14)",
+    "user_bubble": "#0a84ff",
+    "user_text": "#ffffff",
+}
+
+DARK = {
+    "window": "#1c1c1e",
+    "chrome": "#232326",
+    "sidebar": "#212124",
+    "content": "#1c1c1e",
+    "card": "#2c2c2e",
+    "field": "#2a2a2d",
+    "code": "#242427",
+    "hover": "rgba(255, 255, 255, 0.06)",
+    "active": "rgba(255, 255, 255, 0.10)",
+    "text": "#f5f5f7",
+    "secondary": "#a1a1a6",
+    "tertiary": "#8e8e93",
+    "border": "rgba(255, 255, 255, 0.10)",
+    "border_strong": "rgba(255, 255, 255, 0.18)",
+    "accent": "#0a84ff",
+    "accent_hover": "#409cff",
+    "accent_soft": "rgba(10, 132, 255, 0.16)",
+    "accent_border": "rgba(10, 132, 255, 0.45)",
+    "selection": "rgba(10, 132, 255, 0.13)",
+    "danger": "#ff453a",
+    "danger_soft": "rgba(255, 69, 58, 0.14)",
+    "success": "#30d158",
+    "warning": "#ffd60a",
+    "warning_soft": "rgba(255, 214, 10, 0.10)",
+    "warning_border": "rgba(255, 214, 10, 0.35)",
+    "shadow": "rgba(0, 0, 0, 0.45)",
+    "user_bubble": "#0a84ff",
+    "user_text": "#ffffff",
+}
+
+COLOR_KEYS = (
+    "window",
+    "chrome",
+    "sidebar",
+    "content",
+    "card",
+    "field",
+    "code",
+    "text",
+    "secondary",
+    "accent",
+    "user_bubble",
+    "user_text",
+)
+# Keys the user (or the model) may set; everything else is derived.
+THEME_KEYS = COLOR_KEYS + ("hover", "active", "border", "accent_hover", "danger")
+
+_HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+_RGB_RE = re.compile(
+    r"^(?:rgb|rgba)\(\s*[0-9.]+%?(?:\s*,\s*[0-9.]+%?){2}(?:\s*,\s*[0-9.]+%?)?\s*\)$"
+)
+_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
+
+COLORS_ORDER = (
+    "window",
+    "chrome",
+    "sidebar",
+    "content",
+    "card",
+    "field",
+    "code",
+    "hover",
+    "active",
+    "text",
+    "secondary",
+    "tertiary",
+    "border",
+    "border_strong",
+    "accent",
+    "accent_hover",
+    "accent_soft",
+    "accent_border",
+    "selection",
+    "danger",
+    "danger_soft",
+    "success",
+    "warning",
+    "warning_soft",
+    "warning_border",
+    "shadow",
+    "user_bubble",
+    "user_text",
+)
+
+
+class ThemeError(Exception):
+    pass
+
+
+def _valid_color(value: Any) -> str:
+    text = str(value or "").strip()
+    if not (_HEX_RE.match(text) or _RGB_RE.match(text)):
+        raise ThemeError(f"cor inválida: {text!r}")
+    return text
+
+
+def _rgb(color: str) -> tuple[int, int, int, float]:
+    text = color.strip()
+    if text.startswith("#"):
+        raw = text[1:]
+        if len(raw) == 3:
+            raw = "".join(char * 2 for char in raw)
+        alpha = 1.0
+        if len(raw) == 8:
+            alpha = int(raw[6:8], 16) / 255
+            raw = raw[:6]
+        return int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16), alpha
+    numbers = re.findall(r"[0-9.]+", text)
+    values = [float(number) for number in numbers[:4]]
+    while len(values) < 4:
+        values.append(1.0)
+    return int(values[0]), int(values[1]), int(values[2]), min(1.0, max(0.0, values[3]))
+
+
+def _hex(rgb: tuple[float, float, float, float]) -> str:
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(part)))) for part in rgb[:3])
+
+
+def _over_white(color: str) -> tuple[float, float, float, float]:
+    red, green, blue, alpha = _rgb(color)
+    return (
+        red * alpha + 255 * (1 - alpha),
+        green * alpha + 255 * (1 - alpha),
+        blue * alpha + 255 * (1 - alpha),
+        1.0,
+    )
+
+
+def relative_luminance(color: str) -> float:
+    """WCAG relative luminance of a CSS color (alpha composited over white)."""
+    red, green, blue, _alpha = _over_white(color)
+
+    def channel(value: float) -> float:
+        value = value / 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+
+
+def contrast_ratio(first: str, second: str) -> float:
+    light, dark = sorted((relative_luminance(first), relative_luminance(second)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def _mix(first: str, second: str, amount: float) -> str:
+    a, b = _rgb(first), _rgb(second)
+    return _hex(tuple(a[index] + (b[index] - a[index]) * amount for index in range(4)))
+
+
+def _readable(preferred: str, background: str) -> str:
+    if contrast_ratio(preferred, background) >= 4.5:
+        return preferred
+    candidates = ("#111111", "#f5f5f7", "#ffffff")
+    return max(candidates, key=lambda color: contrast_ratio(color, background))
+
+
+def _valid_image(value: Any) -> str | None:
+    if value in (None, ""):
+        return None
+    text = str(value).strip()
+    if len(text) > 1000 or any(char in text for char in "\"'\n\r;)"):
+        raise ThemeError("caminho de imagem inválido")
+    if text.startswith(("http://", "https://", "file://")):
+        return text
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        raise ThemeError("a imagem de fundo precisa ser um caminho absoluto ou uma URL")
+    return str(path)
+
+
+def _rgba(color: str, alpha: float) -> str:
+    red, green, blue, _ = _rgb(color)
+    return f"rgba({red}, {green}, {blue}, {alpha:.2f})"
+
+
+def normalize_theme(spec: dict[str, Any] | None) -> dict[str, Any]:
+    """Fill a short theme specification with derived, readable colors."""
+    if not isinstance(spec, dict):
+        raise ThemeError("o tema precisa ser um objeto")
+    raw_name = str(spec.get("name") or "Tema personalizado").strip()
+    if len(raw_name) > 60:
+        raise ThemeError("nome do tema longo demais (máximo 60 caracteres)")
+    name = raw_name or "Tema personalizado"
+    description = str(spec.get("description") or "").strip()[:200]
+    raw_colors = spec.get("colors") or {}
+    if not isinstance(raw_colors, dict):
+        raise ThemeError("colors precisa ser um objeto")
+
+    colors: dict[str, str] = {}
+    explicit = set(raw_colors)
+    for key, value in raw_colors.items():
+        if key not in THEME_KEYS:
+            continue
+        colors[key] = _valid_color(value)
+
+    base = dict(DARK)
+    content = colors.get("content")
+    if content and relative_luminance(content) > 0.45:
+        base = dict(LIGHT)
+    for key, value in base.items():
+        colors.setdefault(key, value)
+
+    # Derive a coherent surface scale from whatever the theme chose.
+    content = colors["content"]
+    text = colors["text"]
+    colors["chrome"] = colors.get("chrome") or _mix(colors["window"], content, 0.35)
+    colors["sidebar"] = colors.get("sidebar") or _mix(colors["window"], content, 0.45)
+    colors["card"] = colors.get("card") or content
+    colors["field"] = colors.get("field") or _mix(content, text, 0.05)
+    colors["code"] = colors.get("code") or _mix(content, text, 0.035)
+    dark_surface = relative_luminance(content) < 0.5
+    colors["border"] = colors.get("border") or (
+        "rgba(255, 255, 255, 0.12)" if dark_surface else "rgba(0, 0, 0, 0.12)"
+    )
+    colors["accent"] = colors.get("accent") or base["accent"]
+    colors["accent_hover"] = colors.get("accent_hover") or (
+        _mix(colors["accent"], "#ffffff", 0.16)
+        if relative_luminance(colors["accent"]) < 0.5
+        else _mix(colors["accent"], "#000000", 0.16)
+    )
+    colors["accent_soft"] = _rgba(colors["accent"], 0.14)
+    colors["accent_border"] = _rgba(colors["accent"], 0.38)
+    colors["selection"] = _rgba(colors["accent"], 0.12)
+    colors["user_bubble"] = colors["user_bubble"] if "user_bubble" in explicit else colors["accent"]
+    colors["user_text"] = (
+        colors["user_text"] if "user_text" in explicit else _readable("#ffffff", colors["user_bubble"])
+    )
+    if contrast_ratio(colors["text"], content) < 4.5:
+        colors["text"] = _readable(colors["text"], content)
+    if contrast_ratio(colors["secondary"], content) < 2.2:
+        colors["secondary"] = _mix(colors["text"], content, 0.45)
+
+    dim = spec.get("background_dim", 0.25)
+    try:
+        dim = min(0.85, max(0.0, float(dim)))
+    except (TypeError, ValueError) as exc:
+        raise ThemeError("background_dim precisa ser um número entre 0 e 0.85") from exc
+
+    return {
+        "name": name,
+        "description": description,
+        "colors": {key: colors[key] for key in COLORS_ORDER if key in colors},
+        "background_image": _valid_image(spec.get("background_image")),
+        "background_dim": dim,
+    }
+
+
+def to_palette(spec: dict[str, Any] | None, dark: bool = True) -> dict[str, str]:
+    """Full CSS palette for the current color scheme plus the custom overrides."""
+    palette = dict(DARK if dark else LIGHT)
+    if not spec:
+        return palette
+    colors = spec.get("colors") or {}
+    palette.update({key: value for key, value in colors.items() if key in COLORS_ORDER})
+    palette["user_text"] = _readable(palette.get("user_text") or "#ffffff", palette["user_bubble"])
+    palette["background_image"] = str(spec.get("background_image") or "")
+    palette["background_dim"] = str(spec.get("background_dim") or 0)
+    return palette
+
+
+def _slug(name: str) -> str:
+    normalized = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", normalized.lower()).strip("-")
+    return slug[:50] or "tema"
+
+
+class ThemeStore:
+    """Themes the agent created, stored as plain JSON next to the config."""
+
+    def __init__(self, directory: Path):
+        self.directory = Path(directory)
+
+    def _path(self, theme_id: str) -> Path:
+        theme_id = str(theme_id or "")
+        if not _ID_RE.match(theme_id):
+            raise ThemeError("id de tema inválido")
+        return self.directory / f"{theme_id}.json"
+
+    def save(self, spec: dict[str, Any]) -> dict[str, Any]:
+        theme = normalize_theme(spec)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        base = _slug(str(spec.get("id") or theme["name"]))
+        theme_id = base
+        suffix = 2
+        while (self.directory / f"{theme_id}.json").exists():
+            theme_id = f"{base}-{suffix}"
+            suffix += 1
+        record = {**theme, "id": theme_id}
+        self._path(theme_id).write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        return record
+
+    def load(self, theme_id: str) -> dict[str, Any] | None:
+        path = self._path(theme_id)
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        try:
+            record = normalize_theme(data)
+        except ThemeError:
+            return None
+        record["id"] = str(data.get("id") or theme_id)
+        return record
+
+    def list(self) -> list[dict[str, Any]]:
+        if not self.directory.is_dir():
+            return []
+        records: list[dict[str, Any]] = []
+        for path in sorted(self.directory.glob("*.json")):
+            record = self.load(path.stem)
+            if record is not None:
+                records.append(record)
+        return records
+
+    def delete(self, theme_id: str) -> bool:
+        path = self._path(theme_id)
+        if not path.is_file():
+            return False
+        path.unlink()
+        return True

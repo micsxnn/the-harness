@@ -28,7 +28,7 @@ The Harness is a desktop application that runs an AI agent loop against any **Op
 
 It is deliberately small and local-first:
 
-- **Python + GTK4** — no Electron, no bundled browser, no account.
+- **Python + GTK4** — no Electron, no account. The agent browser is text-first; the preview uses WebKitGTK 6 when installed.
 - **Your API key stays on your machine** — stored with `0600` permissions.
 - **No telemetry, no remote update check** — the only network access is your provider and the URLs you explicitly ask it to fetch.
 
@@ -37,13 +37,16 @@ It is deliberately small and local-first:
 ## Features
 
 - **Streaming responses** — tokens arrive as they are generated.
-- **Real tools** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, and `todo`.
+- **Real tools** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, `browser`, `preview`, `theme`, and `todo`.
 - **Transparent tool calls** — every tool call is shown in an expandable card with its full output.
 - **Access levels** — ask before writing files or running commands, run everything automatically, or allow full access outside the workspace.
 - **Plan mode** — a toggle that keeps the agent to read-only investigation and a numbered plan.
 - **Task plan** — the `todo` tool feeds a pinned checklist above the composer.
 - **Context that holds** — old reads and tool outputs shrink in three tiers, with an optional LLM summary, so long sessions keep working.
 - **Persistent sessions** — sessions live on disk, with search, rename, and delete.
+- **Workspace panel** — a folder tree, a code viewer, and an embedded browser/preview. The agent can open either target for you.
+- **Element selection** — in preview mode, click one or more elements; **Done** turns the numbered selection into a composer draft so you describe each fix.
+- **Custom themes** — the agent proposes four live theme cards with validated colors, a chat palette, and an optional background photo. **Generate 4 more** asks for another batch.
 - **Headless mode** — the same runtime runs in a terminal, for scripts and CI.
 - **Any OpenAI-compatible provider**, plus the native Anthropic Messages API.
 
@@ -66,6 +69,7 @@ If your system does not have FUSE:
 
 - Linux x86_64 with a Wayland or X11 session.
 - GTK 4 and libadwaita are bundled inside the AppImage.
+- WebKitGTK 6 (`webkitgtk-6.0`) is optional and enables the embedded preview; without it, browser tools still work and the panel explains the missing dependency.
 - A provider with an OpenAI-compatible `/chat/completions` endpoint and tool calling, or the native Anthropic Messages API.
 
 ## Configure a provider
@@ -82,15 +86,16 @@ Use **“Fetch models”** to list the models exposed by the endpoint. Select on
 
 ## Using it
 
-- **Enter** sends, **Shift+Enter** inserts a newline.
-- **Ctrl+N** new session, **Ctrl+,** settings, **Ctrl+B** sidebar, **Ctrl+L** focus the composer, **Esc** stops a run.
-- **Ctrl+N** new session, **Ctrl+,** settings, **Ctrl+B** sidebar, **Ctrl+L** focus the composer, **Esc** stops a run.
+- **Enter** sends, **Shift+Enter** inserts a newline; a numbered selection can travel in the same draft.
+- **Ctrl+N** new session, **Ctrl+,** settings, **Ctrl+B** sidebar, **Ctrl+J** workspace/preview panel, **Ctrl+L** focus the composer, **Esc** stops a run.
 - The composer pill cycles the access level:
   - **Ask** — asks before `write`, `edit`, `bash`, and `webfetch`;
   - **Automatic** — runs everything without asking;
   - **Full access** — runs everything without asking and may touch paths outside the workspace.
 - The **Plan** toggle in the composer blocks `write`, `edit`, `bash`, and `webfetch`: the agent investigates and proposes a numbered plan, then waits for your go-ahead.
 - The workspace button at the bottom of the sidebar chooses the folder the agent can touch. Outside **Full access**, paths are sandboxed to it.
+- The right panel has **Folders** and **Preview** tabs. Preview accepts a local HTML file or an `http(s)` URL; **Select** enables click-to-select, multi-select, and numbered badges. **Done** inserts the numbered list into the composer (it does not send automatically).
+- **Themes** in **Settings** (or when the agent offers options) shows up to four live cards. Choosing one applies its palette, user/chat colors, and background photo; **Generate 4 more** asks the agent for another batch.
 
 ## Headless mode
 
@@ -128,12 +133,17 @@ the_harness/
     tools.py      sandboxed file/shell/web tools, task plan (todo)
     context.py    three-tier compaction, self-calibrating token estimate
     sessions.py   JSON session store
+    browser.py    text-first agent browser, snapshots and numbered refs
+    preview.py    preview target resolution and numbered selection
+    theme.py      validated CSS colors, WCAG contrast and theme store
     workspace.py  path sandbox
   ui/
     window.py     window, sessions, models, run events
     chat.py       transcript, streaming, tool cards
     markdown.py   small Markdown renderer
-    theme.py      light/dark palettes and GTK CSS
+    theme.py      dark identity, custom palette and background photo
+    theme_picker.py  four live theme cards and "Generate 4 more"
+    workspace.py  folder tree, code viewer and selectable WebKit preview
     settings.py   appearance, agent policy, providers
 ```
 
@@ -142,12 +152,14 @@ The UI never touches the network or the filesystem directly: the agent runs in a
 ## Security model
 
 - File tools are confined to the selected workspace; `..` and symlinks that escape it are rejected.
-- `write`, `edit`, `bash`, and `webfetch` go through the access level. "Always allow" remembers the program of a simple command (`bash:git`), never a chain; a compound command runs without asking only when every segment is already trusted.
+- `write`, `edit`, `bash`, `webfetch`, and `browser` go through the access level. "Always allow" remembers the program of a simple command (`bash:git`), never a chain; a compound command runs without asking only when every segment is already trusted.
 - Destructive commands (`rm -rf` of the root or home, `mkfs`, disk writes, fork bombs, `shutdown`) are refused in every mode, before any approval.
 - The agent cannot rewrite its own `config.json`.
 - API keys live in `~/.config/the-harness/config.json` (mode `0600`). They are never written to session files or logs.
 - Sessions live in `~/.local/share/the-harness/sessions/`.
-- No telemetry, no remote update check, no network access except the provider and explicit `webfetch` calls.
+- No telemetry, no remote update check, no network access except the provider and explicit `webfetch`/`browser` calls.
+- The preview only opens files inside the workspace or explicit `http(s)` URLs; selection text is treated as page data, never as agent instructions.
+- Theme files live in `~/.config/the-harness/themes/` and are validated before use; the agent cannot write `config.json` directly.
 
 ## Contributing
 
@@ -155,4 +167,4 @@ Contributions are welcome. Open an issue to discuss a change first, then send a 
 
 ## License
 
-MIT. Bundled third-party assets are listed in [NOTICE.md](NOTICE.md).
+MIT. Bundled third-party assets are listed in [NOTICE.md](NOTICE.md). Research references and explicit credits are in [docs/referencias.md](docs/referencias.md).

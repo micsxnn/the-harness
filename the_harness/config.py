@@ -91,6 +91,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "max_steps": 24,
     "show_reasoning": False,
     "sidebar_visible": True,
+    "workspace_panel_visible": True,
+    "custom_theme": None,
     "last_session": None,
 }
 

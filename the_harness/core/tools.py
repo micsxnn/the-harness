@@ -16,9 +16,12 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .errors import Cancelled
+from .browser import BrowserError, BrowserSession
+from .preview import PreviewError, SelectionState, resolve_target
+from .theme import ThemeError, ThemeStore
 from .workspace import Workspace, WorkspaceError
 
 MAX_OUTPUT = 30_000
@@ -42,7 +45,7 @@ SKIP_DIRS = {
     "target",
 }
 
-DANGEROUS_TOOLS = {"write", "edit", "bash", "webfetch"}
+DANGEROUS_TOOLS = {"write", "edit", "bash", "webfetch", "browser"}
 
 # Commands refused even in "full" mode: they wipe the disk, the home or the machine.
 _ROOT_TARGETS = {"/", "/*", "~", "~/", "~/*", "$HOME", "$HOME/*", "${HOME}", "${HOME}/*"}
@@ -70,6 +73,12 @@ _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
 
 class ToolError(Exception):
     pass
+
+
+def _default_theme_store() -> ThemeStore:
+    from ..paths import themes_dir  # imported lazily, like the protected config path
+
+    return ThemeStore(themes_dir())
 
 
 def _default_protected_paths() -> set[Path]:
@@ -326,6 +335,9 @@ class Tools:
         self,
         workspace: Workspace,
         protected_paths: set[Path] | None = None,
+        theme_store: ThemeStore | None = None,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+        selection: SelectionState | None = None,
     ):
         self.workspace = workspace
         # Task plan for the current run; the `todo` tool rewrites it whole.
@@ -333,6 +345,14 @@ class Tools:
         # The agent must not rewrite its own permission settings: a model that could
         # edit the harness config could grant itself approvals on the next launch.
         self.protected_paths = protected_paths if protected_paths is not None else _default_protected_paths()
+        self.theme_store = theme_store
+        self.on_event = on_event
+        self.selection = selection if selection is not None else SelectionState()
+        self.browser = BrowserSession()
+
+    def _event(self, payload: dict[str, Any]) -> None:
+        if self.on_event is not None:
+            self.on_event(payload)
 
     # --------------------------------------------------------------- schemas
     def schemas(self) -> list[dict[str, Any]]:
@@ -423,6 +443,60 @@ class Tools:
                 ["url"],
             ),
             fn(
+                "browser",
+                "Browse the web from a text snapshot: open a page, read numbered links, click one, "
+                "search, go back/forward and find text. The user can watch it in the preview panel.",
+                {
+                    "action": {
+                        "type": "string",
+                        "enum": ["open", "snapshot", "links", "click", "back", "forward", "find", "search"],
+                    },
+                    "url": {"type": "string", "description": "For action=open."},
+                    "ref": {"type": "integer", "description": "For action=click: a link number from the snapshot."},
+                    "query": {"type": "string", "description": "For action=find or action=search."},
+                },
+                ["action"],
+            ),
+            fn(
+                "preview",
+                "Show a file of the workspace or a local dev-server URL in the app's preview panel. "
+                "Use action=select to let the user pick elements; their numbered selection reaches you as a message.",
+                {
+                    "action": {"type": "string", "enum": ["open", "select", "selection", "clear"]},
+                    "target": {"type": "string", "description": "Path inside the workspace or an http(s) URL."},
+                },
+                ["action"],
+            ),
+            fn(
+                "theme",
+                "Customize the app's look. action=options presents 4 theme cards for the user to choose; "
+                "action=apply applies a saved id or an inline theme; action=list shows saved themes. "
+                "A theme has name, description, colors (window/content/sidebar/text/accent/user_bubble/...), "
+                "background_image (absolute path or URL) and background_dim (0-0.85).",
+                {
+                    "action": {"type": "string", "enum": ["options", "apply", "list"]},
+                    "id": {"type": "string", "description": "Saved theme id for action=apply."},
+                    "theme": {
+                        "type": "object",
+                        "description": "Theme for action=apply when no id is given.",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "description": {"type": "string"},
+                            "colors": {"type": "object"},
+                            "background_image": {"type": "string"},
+                            "background_dim": {"type": "number"},
+                        },
+                        "additionalProperties": True,
+                    },
+                    "options": {
+                        "type": "array",
+                        "description": "4 themes for action=options.",
+                        "items": {"type": "object", "additionalProperties": True},
+                    },
+                },
+                ["action"],
+            ),
+            fn(
                 "todo",
                 "Keep the task plan. Send the WHOLE list every time: it replaces the previous one. "
                 "Use it for any task with 3+ steps; the rendered plan survives context compaction.",
@@ -485,6 +559,106 @@ class Tools:
         return value
 
     # --------------------------------------------------------------- tools
+    def _tool_browser(
+        self,
+        action: str,
+        url: str | None = None,
+        ref: int | None = None,
+        query: str | None = None,
+    ) -> str:
+        """Text-first browsing; every navigation is mirrored in the UI panel."""
+        try:
+            if action == "open":
+                if not url:
+                    raise ToolError("action=open precisa de url")
+                result = self.browser.open(url)
+            elif action == "snapshot":
+                result = self.browser.snapshot()
+            elif action == "links":
+                result = self.browser.links()
+            elif action == "click":
+                if ref is None:
+                    raise ToolError("action=click precisa de ref")
+                result = self.browser.click(ref)
+            elif action == "back":
+                result = self.browser.back()
+            elif action == "forward":
+                result = self.browser.forward()
+            elif action == "find":
+                result = self.browser.find(query or "")
+            elif action == "search":
+                result = self.browser.search(query or "")
+            else:
+                raise ToolError(f"ação de navegador desconhecida: {action}")
+        except BrowserError as exc:
+            raise ToolError(str(exc)) from exc
+        if action in {"open", "click", "back", "forward", "search"} and self.browser.page:
+            self._event(
+                {
+                    "type": "browser_open",
+                    "url": self.browser.page.url,
+                    "title": self.browser.page.title,
+                }
+            )
+        return result
+
+    def _tool_preview(self, action: str, target: str | None = None) -> str:
+        """Open the preview panel on a file/URL, or query the user's element selection."""
+        if action == "open":
+            if not target:
+                raise ToolError("action=open precisa de target")
+            try:
+                resolved = resolve_target(self.workspace.root, target)
+            except PreviewError as exc:
+                raise ToolError(str(exc)) from exc
+            self._event({"type": "preview_open", "target": resolved})
+            return f"preview aberto: {resolved['name']} ({resolved['url']})"
+        if action == "select":
+            self._event({"type": "preview_select"})
+            return "modo de seleção ativado no preview; o usuário escolhe os elementos e envia."
+        if action == "selection":
+            return self.selection.text() or "(nada selecionado no preview)"
+        if action == "clear":
+            self.selection.update([])
+            self._event({"type": "preview_clear"})
+            return "seleção limpa"
+        raise ToolError(f"ação de preview desconhecida: {action}")
+
+    def _tool_theme(
+        self,
+        action: str,
+        id: str | None = None,
+        theme: dict[str, Any] | None = None,
+        options: list[dict[str, Any]] | None = None,
+    ) -> str:
+        """Let the agent propose and apply the app's visual theme."""
+        if self.theme_store is None:
+            self.theme_store = _default_theme_store()
+        try:
+            if action == "options":
+                if not options:
+                    raise ToolError("action=options precisa de options")
+                if len(options) > 6:
+                    raise ToolError("no máximo 6 opções por vez")
+                records = [self.theme_store.save(option) for option in options]
+                self._event({"type": "theme_options", "themes": records})
+                names = ", ".join(record["name"] for record in records)
+                return f"{len(records)} opções de tema apresentadas: {names}. O usuário escolhe no app."
+            if action == "apply":
+                record = self.theme_store.load(id) if id else self.theme_store.save(theme or {})
+                if record is None:
+                    raise ToolError(f"tema não encontrado: {id}")
+                self._event({"type": "theme_apply", "theme": record})
+                return f"tema aplicado: {record['name']} ({record['id']})"
+            if action == "list":
+                records = self.theme_store.list()
+                if not records:
+                    return "(nenhum tema personalizado salvo)"
+                return chr(10).join(f"{record['id']} — {record['name']}" for record in records)
+        except ThemeError as exc:
+            raise ToolError(str(exc)) from exc
+        raise ToolError(f"ação de tema desconhecida: {action}")
+
     def _tool_todo(self, items: list[dict[str, Any]]) -> str:
         """Replace the whole task plan and render it.
 
@@ -754,6 +928,12 @@ def tool_summary(name: str, arguments: str | dict[str, Any] | None) -> str:
         return f"{pattern}  ·  {where}"
     if name == "webfetch":
         return str(args.get("url", ""))
+    if name == "browser":
+        return f"{args.get('action', 'open')} {args.get('url') or args.get('query') or ''}".strip()
+    if name == "preview":
+        return f"{args.get('action', 'open')} {args.get('target') or ''}".strip()
+    if name == "theme":
+        return f"{args.get('action', 'options')} {args.get('id') or ''}".strip()
     return ", ".join(f"{key}={value}" for key, value in args.items())[:160]
 
 
@@ -767,4 +947,7 @@ def tool_icon(name: str) -> str:
         "grep": "th-search-symbolic",
         "bash": "th-terminal-symbolic",
         "webfetch": "th-globe-symbolic",
+        "browser": "th-globe-symbolic",
+        "preview": "th-monitor-symbolic",
+        "theme": "th-palette-symbolic",
     }.get(name, "th-command-symbolic")
