@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from the_harness.config import Config
+from the_harness.config import PROVIDER_PRESETS, Config
 
 
 class AccessModeConfigTest(unittest.TestCase):
@@ -81,6 +81,28 @@ class AccessModeConfigTest(unittest.TestCase):
         assert provider is not None
         self.assertEqual(provider.get("kind"), "anthropic")
         self.assertEqual(provider.get("base_url"), "https://api.anthropic.com")
+
+    def test_new_presets_reach_installs_that_already_have_a_config(self) -> None:
+        # um config gravado por uma versão antiga só tinha alguns provedores
+        self.write({"providers": [{"id": "numes", "name": "Numes", "base_url": "https://x.test", "api_key": "k"}]})
+        cfg = Config.load(self.path)
+        ids = {provider["id"] for provider in cfg.providers}
+        for preset in PROVIDER_PRESETS:
+            self.assertIn(preset["id"], ids)
+        kept = cfg.provider("numes")
+        assert kept is not None
+        self.assertEqual(kept["api_key"], "k")
+        self.assertEqual(kept["base_url"], "https://x.test")
+        for provider in cfg.providers:
+            self.assertIn(provider.get("group"), {"cloud", "local", "custom"})
+
+    def test_presets_cover_cloud_local_and_custom(self) -> None:
+        groups = {preset.get("group") for preset in PROVIDER_PRESETS}
+        self.assertEqual(groups, {"cloud", "local", "custom"})
+        ids = [preset["id"] for preset in PROVIDER_PRESETS]
+        self.assertEqual(len(ids), len(set(ids)))
+        for preset in PROVIDER_PRESETS:
+            self.assertTrue(preset["base_url"].startswith("http"), preset["id"])
 
 
 if __name__ == "__main__":

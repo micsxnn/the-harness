@@ -30,6 +30,8 @@ rm -rf dist/the-harness
     --workpath .build/pyinstaller \
     --specpath .build/spec \
     --add-data "$(pwd)/the_harness/resources:the_harness/resources" \
+    --add-data "$(pwd)/the_harness/web/static:the_harness/web/static" \
+    --hidden-import the_harness.web.server \
     --hidden-import gi.repository.Adw \
     --hidden-import gi.repository.Gtk \
     --hidden-import gi.repository.Gdk \
