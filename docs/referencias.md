@@ -212,26 +212,27 @@ implementação (variáveis CSS, grid, gavetas, popovers) é original.
   reenvio de eventos, CSP por rota e moldura `/origin` para sites externos.
 - `web/controller.py`: ponte entre o agente e a interface (estado, sessões,
   ajustes, preview, seleção, temas) sem nunca expor chaves de API.
-- `web/static/`: a Edição Técnica — layout em grid com colunas fixas, margem de
-  chaves, réguas, gavetas responsivas, menu de nível de acesso, medidor de
-  contexto com escala graduada, modal de confirmação para acesso total e
-  renderizador de Markdown próprio.
+- `web/static/`: O Tear — layout em grid com spool rack, urdidura de saffron,
+  nós numerados, painel de padrões, gavetas responsivas, menu de nível de
+  acesso, medidor de contexto com escala graduada, modal de confirmação para
+  acesso total e renderizador de Markdown próprio.
 - `core/theme_photo.py`: decodificador PNG próprio (zlib + struct), quantização
   por cor, escolha de acento por saturação/luminância e seis plantas de tema no
   estilo Apple; `theme` tool com `action=photo` e upload por `multipart/form-data`
   em `POST /api/theme/photo`.
 
-### Edição Técnica (0.3.0)
+### O Tear (0.3.0)
 
-- **Reference setting / centre rail**: a ideia de uma margem de chaves contínua,
-  réguas de 1px, detentes quadrados e uma coluna de aparato veio da composição
-  de edições de referência e manuais técnicos, não de uma interface de terminal.
-- **Swiss technical journals / relatórios de engenharia**: escala tipográfica
-  contida, hierarquia por peso e régua, cobalto como única cor de registro.
-- **Source Serif 4, Archivo e JetBrains Mono**: fontes abertas (SIL OFL 1.1)
-  usadas para leitura, interface/display e aparato; nenhum asset foi copiado.
-- **Grafite/cobalto em vez de creme/terracota**: a paleta foi escolhida para
-  evitar o visual genérico de IA e aproximar o app de um instrumento de precisão.
+- **Tecelagem manual / urdidura e trama**: o fio contínuo, os nós numerados, os
+  spools de sessão e o shuttle do composer vêm do gesto de tecer, não de uma
+  interface de terminal ou de um dashboard.
+- **Índigo, madder e saffron**: corantes naturais em vez de creme/terracota ou
+  vidro escuro; o linho é o chão e o índigo é a moldura.
+- **Bricolage Grotesque, Source Serif 4, Archivo e JetBrains Mono**: fontes
+  abertas (SIL OFL 1.1) para display, leitura, interface e aparato; nenhum asset
+  foi copiado.
+- **Logo oficial**: o selo do The Harness é usado no app, no favicon e no
+  empty state — não um glifo substituto.
 
 ## Licenças e créditos
 

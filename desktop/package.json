@@ -1,0 +1,51 @@
+{
+  "name": "the-harness-desktop",
+  "version": "0.3.0",
+  "description": "The Harness desktop shell — a local-first agent runtime with a web UI.",
+  "main": "main.js",
+  "author": "Micael San Pedro",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/micsxnn/the-harness.git"
+  },
+  "homepage": "https://github.com/micsxnn/the-harness",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux AppImage --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.micsxnn.TheHarness",
+    "productName": "The Harness",
+    "directories": {
+      "output": "dist",
+      "buildResources": "."
+    },
+    "files": [
+      "main.js",
+      "package.json",
+      "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist/the-harness",
+        "to": "python"
+      }
+    ],
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Development",
+      "icon": "icon.png",
+      "synopsis": "Local-first agent runtime",
+      "description": "The Harness — a local-first agent runtime with a web interface."
+    },
+    "appImage": {
+      "artifactName": "The-Harness-${version}-x86_64.AppImage"
+    }
+  }
+}

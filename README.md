@@ -26,6 +26,8 @@
 
 The Harness is a local web application that runs an AI agent loop against any **OpenAI-compatible API**: streaming responses, visible tool calls, explicit approvals, and sessions that persist on disk.
 
+![The Harness](docs/screenshot.png)
+
 It is deliberately small and local-first:
 
 - **Python standard library** — the runtime, the local HTTP server and the interface all ship in one process. The UI is a self-contained web app served on loopback and opened in your browser.
@@ -34,7 +36,7 @@ It is deliberately small and local-first:
 
 ## Features
 
-- **Technical-edition interface** — cool paper, graphite ink and a single cobalt rule, set in Source Serif 4, Archivo and JetBrains Mono. A keyed margin, printed rules and a live running rule make every tool call legible. Light and night editions.
+- **The Loom interface** — linen, indigo, madder and saffron, set in Bricolage Grotesque, Source Serif 4 and JetBrains Mono. A continuous warp, numbered knots, spool sessions and a shuttle composer make every tool call legible. Day and night weaves.
 - **Stable web interface** — fixed rails, drawers that never cover the text you are reading, and a layout that holds from a phone to an ultrawide monitor.
 - **Streaming responses** — tokens arrive as they are generated.
 - **Real tools** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, `browser`, `preview`, `theme`, and `todo`.

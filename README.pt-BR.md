@@ -26,6 +26,8 @@
 
 O The Harness é um app web local que executa um loop de agente de IA contra qualquer API **compatível com OpenAI**: respostas em streaming, chamadas de ferramentas visíveis, aprovações explícitas e sessões que persistem no disco.
 
+![The Harness](docs/screenshot.png)
+
 Ele é propositalmente pequeno e local-first:
 
 - **Somente a biblioteca padrão do Python** — o runtime, o servidor HTTP local e a interface rodam num processo só. A UI é um app web autocontido, servido em loopback e aberto no seu navegador.
@@ -34,7 +36,7 @@ Ele é propositalmente pequeno e local-first:
 
 ## Recursos
 
-- **Interface de edição técnica** — papel frio, grafite e uma única régua cobalto, em Source Serif 4, Archivo e JetBrains Mono. Margem de chaves, réguas impressas e uma régua viva tornam cada chamada de ferramenta legível. Edição clara e noturna.
+- **Interface O Tear** — linho, indigo, madder e saffron, em Bricolage Grotesque, Source Serif 4 e JetBrains Mono. Urdidura contínua, nós numerados, sessões como spools e um shuttle no composer tornam cada chamada de ferramenta legível. Tear de dia e de noite.
 - **Interface web estável** — colunas fixas, painéis que nunca cobrem o texto que você está lendo e um layout que se mantém do celular ao monitor ultrawide.
 - **Respostas em streaming** — os tokens chegam conforme são gerados.
 - **Ferramentas reais** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, `browser`, `preview`, `theme` e `todo`.

@@ -10,15 +10,16 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+  <div class="app-bg" id="appBg" aria-hidden="true"></div>
   <div class="app" id="app">
     <aside class="sidebar" id="sidebar" aria-label="Sessões">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M8 9.2h8M8 12.5h8M8 15.8h5"/></svg>
+        <div class="brand-mark">
+          <img src="/static/logo.svg" alt="The Harness">
         </div>
         <div class="brand-copy">
           <strong>The Harness</strong>
-          <span>edição local</span>
+          <span>tear de agentes</span>
         </div>
         <button class="icon-btn mobile-only" id="closeSidebar" title="Fechar sessões" aria-label="Fechar sessões">
           <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
@@ -88,11 +89,16 @@
         <div class="thread" id="thread"></div>
         <section class="empty" id="emptyState">
           <div class="empty-inner">
-            <div class="empty-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="M8 9.2h8M8 12.5h8M8 15.8h5"/></svg>
+            <div class="empty-mark">
+              <img src="/static/logo.svg" alt="The Harness">
             </div>
-            <h2>O que vamos <em>construir?</em></h2>
-            <p class="empty-lede">Um agente local com ferramentas reais, um workspace limitado e permissões que você aprova. Comece por uma entrada do índice.</p>
+            <div class="loom-art" aria-hidden="true">
+              <span class="loom-thread"></span><span class="loom-thread"></span><span class="loom-thread"></span><span class="loom-thread"></span><span class="loom-thread"></span>
+              <span class="loom-weft"></span><span class="loom-weft"></span><span class="loom-weft"></span>
+              <span class="loom-shuttle"></span>
+            </div>
+            <h2>O que vamos <em>tecer?</em></h2>
+            <p class="empty-lede">Um agente local com ferramentas reais, um workspace limitado e permissões que você aprova. A trama começa por um fio.</p>
             <ol class="suggestions" id="suggestions">
               <li><button data-prompt="Leia este projeto e me explique a arquitetura em poucos parágrafos."><span class="suggestion-index">i</span><span>Explicar este projeto</span></button></li>
               <li><button data-prompt="Rode os testes, encontre a causa da falha e corrija com TDD."><span class="suggestion-index">ii</span><span>Corrigir uma falha</span></button></li>

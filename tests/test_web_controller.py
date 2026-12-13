@@ -93,6 +93,12 @@ class WebControllerTest(unittest.TestCase):
         self.assertNotIn("sk-secret-never-return", encoded)
         self.assertTrue(any(provider["has_key"] for provider in state["providers"]))
 
+    def test_state_exposes_the_current_event_sequence(self) -> None:
+        before = self.controller.state()["seq"]
+        self.controller.bus.publish({"type": "notice", "text": "x"})
+        after = self.controller.state()["seq"]
+        self.assertGreater(after, before)
+
     def test_send_appends_messages_and_emits_events(self) -> None:
         seen: list[dict] = []
         channel = self.controller.bus.subscribe()

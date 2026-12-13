@@ -721,7 +721,9 @@ function applyTheme(record) {
   const root = document.documentElement;
   const colors = (record && record.colors) || null;
   for (const variable of Object.keys(THEME_VARS)) root.style.removeProperty(variable);
-  ["--accent-soft", "--accent-border", "--accent-2", "--glow-1", "--glow-2", "--accent-ink", "--code-ink"].forEach((name) => root.style.removeProperty(name));
+  ["--accent-soft", "--accent-border", "--accent-2", "--glow-1", "--glow-2", "--accent-ink",
+   "--code-ink", "--on-indigo", "--on-indigo-muted", "--composer-bg", "--composer-ink", "--pattern"]
+    .forEach((name) => root.style.removeProperty(name));
   root.dataset.themeName = "";
   root.dataset.mode = storedMode();
   if (!colors) {
@@ -755,6 +757,16 @@ function applyTheme(record) {
   }
   if (colors.code) {
     root.style.setProperty("--code-ink", readableInk(colors.code, "#f1ebdd", "#101418"));
+  }
+  if (colors.sidebar) {
+    const ink = readableInk(colors.sidebar, "#f5f0e4", "#1a1712");
+    root.style.setProperty("--on-indigo", ink);
+    root.style.setProperty("--on-indigo-muted", hexAlpha(ink, "b8"));
+    root.style.setProperty("--composer-bg", colors.sidebar);
+    root.style.setProperty("--composer-ink", ink);
+  }
+  if (colors.card || colors.content) {
+    root.style.setProperty("--pattern", colors.card || colors.content);
   }
   applyBackground(record);
 }
@@ -1000,6 +1012,10 @@ function findPlan(messages) {
 
 function adopt(data) {
   state.data = data;
+  /* O snapshot é autoritativo: só escutamos eventos depois da sequência que
+     ele já contém. Sem isto, um preview_open/theme_options antigo reabriria
+     gavetas e modais a cada boot. */
+  state.seq = Math.max(state.seq || 0, Number(data.seq) || 0);
   state.messages = data.session && Array.isArray(data.session.messages) ? data.session.messages.slice() : [];
   state.lastPlan = findPlan(state.messages);
   state.selectionElements = data.selection || [];
@@ -1274,10 +1290,10 @@ function rememberLayout() {
   }
 }
 
-/* Gaveta aberta = painel recolhido em tela estreita. */
+/* Em tela estreita a gaveta está aberta quando NÃO tem a classe de recolhida. */
 function drawerOpen(which) {
   if (!isOverlayOpen()) return false;
-  return $("app").classList.contains(which === "sidebar" ? "sidebar-collapsed" : "panel-collapsed");
+  return !$("app").classList.contains(which === "sidebar" ? "sidebar-collapsed" : "panel-collapsed");
 }
 
 function closeDrawers() {
@@ -1438,8 +1454,8 @@ function renderThemeGrid() {
   const current = data.config.custom_theme;
   const night = document.documentElement.dataset.mode === "dark";
   const swatches = night
-    ? ["#0d1117", "#141b23", "#6ea8ff", "#e8eef5"]
-    : ["#e9edf1", "#f4f6f8", "#1d4ed8", "#101418"];
+    ? ["#14172b", "#0e1122", "#e0604a", "#e8b54c"]
+    : ["#ede6d6", "#1b1f3b", "#a63a2b", "#d99a2b"];
   const cards = [
     el("button", {
       class: "theme-swatch" + (!current ? " active" : ""),
@@ -1447,8 +1463,8 @@ function renderThemeGrid() {
       onclick: () => resetTheme(),
     }, [
       el("div", { class: "swatch-strip" }, swatches.map((color) => el("span", { style: "background:" + color }))),
-      el("div", { class: "swatch-name", text: (night ? "Noturna" : "Clara") + " · edição padrão" }),
-      el("div", { class: "swatch-sub", text: "papel, grafite e cobalto" }),
+      el("div", { class: "swatch-name", text: night ? "Noite · tear noturno" : "Seda · tear claro" }),
+      el("div", { class: "swatch-sub", text: "fio, trama e corante" }),
     ]),
   ];
   for (const theme of data.themes || []) {
@@ -1637,7 +1653,7 @@ async function resetTheme() {
     }
     applyTheme(null);
     renderThemeGrid();
-    toast("Edição padrão restaurada");
+    toast("Tear padrão restaurado");
   } catch (error) {
     report(error);
   }
@@ -2075,9 +2091,11 @@ async function boot() {
   } catch (error) {
     state.prefs = null;
   }
+  /* Antes do primeiro render: sem isto, um boot em tela estreita pinta as duas
+     gavetas abertas e sem scrim até a árvore terminar de carregar. */
+  applyLayout();
   await refresh();
   await loadTree();
-  applyLayout();
   setPanelTab(state.data && state.data.preview ? "preview" : "files");
   autosize();
   connect();

@@ -67,10 +67,13 @@ runtime.
 ## Brand Commitments
 
 - The name is **The Harness**; the interface copy is Brazilian Portuguese.
+- The official **The Harness logo** (`the_harness/resources/icon.svg`) is the
+  brand seal and must appear in the app. It is never replaced by a generic glyph.
 - The product is calm, private and precise. The interface should disappear
   behind the conversation and make tool use legible and trustworthy.
 - The user explicitly asked for a completely new visual world, not a polish of
   the current dark-glass look, and for the most beautiful result achievable.
+  The current world is **O Tear** (loom): linen, indigo, madder and saffron.
 - The app is fully web. Removing the native UI is authorized and irreversible.
 
 ## Evidence on Hand

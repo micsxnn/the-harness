@@ -8,3 +8,6 @@ dist/
 build/
 *.AppImage
 latest-linux.yml
+
+desktop/node_modules/
+desktop/dist/

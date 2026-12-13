@@ -1,104 +1,105 @@
-# The Harness — Edição Técnica (design)
+# The Harness — O Tear (design)
 
 Data: 2026-12-12
-Status: aprovado por delegação do usuário (“design totalmente novo, o mais bonito possível; UI totalmente web; a GTK pode ser apagada”)
+Status: aprovado por delegação do usuário (“ui que ninguém nunca viu antes”; “não vai manter ele feio assim”)
 
 ## Intenção
 
-Transformar o The Harness em um app **totalmente web** — servido pelo próprio
-Python em `127.0.0.1` — e substituir o mundo visual de vidro escuro por uma
-**edição técnica**: papel frio, grafite, cobalto, réguas de 1px e uma margem
-com chaves. O app deve parecer um instrumento editorial de precisão, não um
-dashboard de IA.
+Transformar o The Harness em um app **totalmente web**, empacotado para
+desktop, e substituir o visual de edição técnica por um mundo têxtil:
+**O Tear**. A conversa é tecido; cada ferramenta é um nó; as sessões são
+spools; o composer é um shuttle. O app deve ser imediatamente reconhecível e
+não se parecer com nenhum harness de código.
 
 ## Por que
 
 O produto é um runtime de agente local: ferramentas reais, permissões
-explícitas, sessões que persistem. A interface precisa transmitir **confiança,
-calma e legibilidade** — não espetáculo. O visual atual (glass, gradiente,
-azul/violeta, Inter não carregada) é o padrão da categoria e não comunica a
-ideia de “livro de trabalho” que o produto merece.
+explícitas, sessões que persistem. A interface precisa transmitir **calma,
+controle e ofício** — e ao mesmo tempo ter uma identidade que ninguém copia de
+um template. O vidro escuro anterior e a edição técnica clara eram seguros
+demais. O tear dá nome, gesto e matéria ao trabalho do agente.
 
-## Direção escolhida
+## Direção escolhida — O Tear
 
-**Edição Técnica.** Uma edição de engenharia bem composta, aberta numa mesa
-de trabalho: duas vozes tipográficas (serifa de leitura + grotesca de
-interface e display), uma terceira para o aparato (mono), três valores de cor
-e uma única régua cobalto.
-
-- **Papel frio:** `#E9EDF1`; superfícies `#F4F6F8` / `#E1E6EB`; grafite
-  `#101418`; secundário `#4E5862`; linhas `#C7CFD7` / `#AAB4BE`.
-- **Cobalto:** `#1D4ED8` (texto/links/preenchimento); texto sobre cobalto
-  `#FFFFFF`.
-- **Noturna:** `#0D1117`, superfícies `#141B23` / `#0F151C`, texto `#E8EEF5`,
-  cobalto `#6EA8FF`.
-- **Tipografia:** Source Serif 4 (leitura), Archivo (interface, display e small
-  caps), JetBrains Mono (código, caminhos, números tabulares).
-- **Forma:** raio 0, bordas completas de 1px, sombras com deslocamento e blur
-  suave; sem vidro, sem gradiente, sem brilho.
-- **Assinatura — o ruling engine:** margem de chaves com números e detentes
-  quadrados; uma régua vertical contínua liga as entradas; o estado
-  “executando” desenha uma régua cobalto; foco imprime colchetes; o medidor de
-  contexto é uma escala graduada impressa.
+- **Matéria:** linho cru, indigo profundo, madder e saffron. A barra lateral, a
+  barra superior e o composer são indigo; o fio da conversa e o painel de
+  padrões são linho e seda tingida.
+- **Paleta clara:** linho `#E2E3D9`; indigo `#1B1F3B`; painel `#E6D8BC`;
+  superfície `#F5EFE2`; tinta `#1C1812`; madder `#A63A2B`; saffron `#D99A2B`;
+  teal `#245C55`; plum `#5B2A4E`.
+- **Paleta noturna:** `#14172B`, `#0E1122`, `#1D2240`, `#1A1E38`, texto
+  `#F1E7D4`, madder `#E0604A`, saffron `#E8B54C`, teal `#63C7B8`.
+- **Tipografia:** Bricolage Grotesque para display e títulos; Source Serif 4
+  para leitura; Archivo para controles; JetBrains Mono para código e medidas.
+- **Assinatura:** uma urdidura de saffron com quatro fios corre pela conversa;
+  cada entrada é um **nó numerado** de 24px com anel de corante; as sessões são
+  **spools**; o composer é um **shuttle** indigo que atravessa o fio enquanto o
+  agente trabalha. A logo oficial é o selo da marca, não um glifo substituto.
+- **Forma:** cantos de 4–8px, sombras com deslocamento, bordas completas;
+  nenhum vidro, nenhum gradiente decorativo, nenhum card de ícone+título+texto.
+- **Textura:** o linho é o fundo; o painel é uma folha de padrão; a ilustração
+  do vazio é um tear desenhado em linhas.
 
 ## Layout
 
-- **≥1280px:** índice de sessões (244px) · conversa (1fr, medida de 72ch com
-  margem de 40px) · aparato/workspace (400px); barra superior de 56px;
-  compositor fixo.
-- **960–1280px:** o aparato vira gaveta sólida; a conversa mantém a medida.
-- **660–960px:** o índice também vira gaveta; a barra superior compacta.
-- **<660px:** compositor quebra em duas linhas; rótulos viram ícones; margem
-  de chaves 28px; nenhum scroll horizontal.
+- 1440×900: spool rack de 268px · conversa de 72ch com margem de urdidura de
+  64px · painel de padrões de 420px; barra superior de 64px; composer fixo.
+- O composer começa na mesma medida da conversa; a margem esquerda de 64px é a
+  margem da urdidura.
+- 1240px: o painel vira gaveta sólida com véu indigo de 16%; 960px: o rack
+  também vira gaveta; 660px: o composer quebra, a margem cai para 40px e os
+  rótulos viram ícones.
+- Sem scroll horizontal em 1440, 1000, 800 e 375px.
 
 ## Componentes
 
-- Sessões: linhas com número de chave, título em grotesca e subtítulo em small
-  caps; ativa com detente cobalto preenchido; ações visíveis no foco/hover.
-- Conversa: usuário em nota pautada com borda completa; agente em texto
-  serifado; cada entrada recebe uma chave na margem.
-- Ferramentas: `details` com borda completa, cabeçalho monoespaçado, estado
-  impresso, corpo em bloco de código escuro.
-- Aprovação: prova com moldura vermelha, argumentos em mono e três botões
-  impressos.
-- Ajustes: manual em duas colunas, títulos serifados, campos pautados,
-  provedores como diretório.
-- Vazio: página de título com “O que vamos construir?”, lista numerada de
-  sugestões e colofão local-first.
+- **Sessões:** linhas com spool colorido, título em Bricolage, subtítulo em
+  small caps; ativa com anel saffron e superfície clara.
+- **Conversa:** notas do usuário em indigo com costura saffron; texto do agente
+  em serifa sobre linho; cartões de ferramenta em teal, código em indigo;
+  aprovação em moldura madder.
+- **Composer:** shuttle indigo, texto em seda, pílula de acesso, modo plano,
+  régua de contexto graduada, envio madder.
+- **Painel:** folha de padrão com abas Arquivos/Preview, árvore com fios de
+  indentação, code slab e preview em iframe isolado.
+- **Ajustes:** livro de padrões com trilho indigo, campos pautados, diretório de
+  provedores e cartões de tema como amostras de tecido.
+- **Vazio:** placa de tear com cinco fios, três tramas e um shuttle, a logo
+  oficial e a pergunta “O que vamos tecer?”.
 
 ## Movimento
 
-Uma única gramática: réguas que se desenham (240ms,
-`cubic-bezier(.2,.8,.2,1)`), cursor de streaming como bloco cobalto piscando,
-gavetas em 180ms, foco em 120ms. `prefers-reduced-motion` remove tudo. Nada
-de entrada repetida a cada delta de streaming.
+Uma gramática: a urdidura fica parada; os nós entram com o conteúdo; o shuttle
+atravessa o composer a cada execução (traço de 240ms, varredura de 2,4s);
+gavetas em 200ms; hover/foco em 120–160ms. O cursor de streaming é um bloco
+saffron. Cartões abertos e scroll sobrevivem aos re-renders. `prefers-reduced-motion`
+desliga o shuttle e a varredura.
 
 ## Acessibilidade
 
-WCAG AA, foco visível de 2px, alvos de 44px no toque, rótulos ARIA, marcos
-semânticos, contraste de texto e placeholders ≥4.5:1, escala tabular para
-números, seleção/caret/scrollbar no tom do papel.
+WCAG AA: texto 13.7:1, muted 6.8:1, muted-2 5.7:1, madder 5.0:1, saffron sobre
+indigo 6.6:1. Foco de 2px, alvos de 44px no toque, rótulos ARIA, marcos
+semânticos, seleção/caret/scrollbar no tom do linho, numerais tabulares.
 
 ## O que sai
 
-- Toda a UI nativa GTK4/libadwaita (`the_harness/ui/`), o caminho `--native`,
-  os ícones PNG legados e as dependências de build do GTK.
-- O visual de vidro/gradiente, os raios grandes, a fonte declarada e não
-  carregada, os “eyebrows” decorativos e o creme/terracota genérico de IA.
+- Toda a UI nativa GTK4/libadwaita, o caminho `--native` e os assets de ícone
+  legados.
+- O visual de vidro, os raios grandes, os gradientes, os “eyebrows” e a paleta
+  creme/grafite/cobalto da edição técnica anterior.
+- O screenshot antigo com a árvore de arquivos pessoais.
 
 ## O que fica
 
-- O core, o servidor, o controlador, as sessões, os provedores, as permissões,
-  o modo plano, o workspace/preview, os temas e o headless.
+- Core, servidor, controlador, sessões, provedores, permissões, modo plano,
+  workspace/preview, temas (inclusive foto) e headless.
 - A promessa local-first e o modelo de segurança.
 
 ## Riscos
 
-- Serifa em uma ferramenta de trabalho pode parecer literária demais; ela fica
-  restrita ao texto da conversa, enquanto a estrutura, os títulos e os
-  controles são de grotesca. Mitigação: medida de 72ch, corpo 16–17px e
-  contraste alto.
-- O ruling engine pode virar ruído; ele só aparece em margens, foco e estado
-  de execução.
-- Migrar todas as classes do JS sem quebrar comportamento; mitigação: manter
-  IDs e classes existentes, reescrever só a camada visual e testar os fluxos.
+- A metáfora têxtil pode virar figurino; mitigação: a conversa continua uma
+  coluna de leitura padrão, e os controles são componentes web comuns.
+- O linho + indigo pode ficar pesado; mitigação: superfícies de seda claras,
+  saffron só em fios e estados, madder só em ações.
+- Migrar classes do JS sem quebrar comportamento; mitigação: preservar IDs e
+  classes, reescrever a camada visual e testar os fluxos.

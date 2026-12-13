@@ -1,117 +1,116 @@
 # Design notes
 
-**Intent.** A local-first agent runtime that feels like a well-set technical
-edition, not a dashboard. The interface should disappear behind the
-conversation while making every tool call, state and permission legible.
+**Intent.** A local-first agent runtime that feels like a working loom: the
+conversation is cloth, each tool call is a knot, sessions are spools, and the
+composer is the shuttle. The interface should be unmistakable, calm to use and
+never a dashboard of cards.
 
-**Platform.** Web. A Python standard-library server serves the UI on loopback
-and the browser is the window. There is no GTK, Electron or front-end build
-step. The native GTK window was removed in 0.3.0.
+**Platform.** Web. A Python standard-library server serves the interface on
+loopback. The desktop release wraps it in an Electron window; the browser is
+still a first-class way to run it. No GTK, no WebKit runtime, no front-end build
+step.
 
-**World — Edição Técnica.** Cool paper, graphite ink and one cobalt rule. A
-keyed margin, hairline rules, square detents and a live running rule make the
-agent's work read like an apparatus, not a chat toy. The serif is reserved for
-reading; structure, display and controls are Archivo.
+**World — O Tear.** Raw linen, deep indigo, madder and saffron. A continuous
+warp runs down the transcript; numbered knots sit on it. The sidebar is a rack
+of spools; the composer is an indigo shuttle with a saffron thread. The official
+The Harness logo is the brand seal, not a substitute glyph.
 
 ## Colour
 
-A cool neutral scale plus one cobalt signal. Red and amber are semantic only:
-danger/approval and warning. No cream, no glass, no gradient glow.
-
-| Role | Light | Night |
+| Role | Day weave | Night weave |
 | --- | --- | --- |
-| window | `#E9EDF1` | `#0D1117` |
-| chrome | `#F1F4F7` | `#121820` |
-| sidebar | `#E1E6EB` | `#0F151C` |
-| surface | `#F4F6F8` | `#141B23` |
-| surface-2 | `#E1E6EB` | `#1A222C` |
-| surface-3 | `#D5DCE3` | `#222B36` |
-| field | `#FAFBFC` | `#111820` |
-| code | `#0E1319` | `#080C11` |
-| text | `#101418` | `#E8EEF5` |
-| muted | `#4E5862` | `#A3AFBC` |
-| muted-2 | `#5D6771` | `#8B98A6` |
-| border | `#C7CFD7` | `#29323D` |
-| border-strong | `#AAB4BE` | `#3C4855` |
-| accent | `#1D4ED8` | `#6EA8FF` |
-| accent ink | `#FFFFFF` | `#08111F` |
-| danger | `#B42318` | `#FF7B72` |
-| ok | `#147A4B` | `#5DD39E` |
-| warn | `#8A5A00` | `#E3B341` |
+| linen / window | `#E2E3D9` | `#14172B` |
+| indigo / chrome, sidebar | `#1B1F3B` | `#0E1122` |
+| pattern panel | `#E6D8BC` | `#1D2240` |
+| surface | `#F5EFE2` | `#1A1E38` |
+| surface-2 | `#E7DEC9` | `#232847` |
+| field | `#F8F2E5` | `#171B33` |
+| ink / text | `#1C1812` | `#F1E7D4` |
+| muted | `#584737` | `#A99C86` |
+| muted-2 | `#5F4D39` | `#8D816E` |
+| border | `#D2C6AE` | `#30365A` |
+| border-strong | `#B6A78C` | `#485079` |
+| madder / accent | `#A63A2B` | `#E0604A` |
+| accent ink | `#FFF6E9` | `#1A0C08` |
+| saffron / thread | `#D99A2B` | `#E8B54C` |
+| teal / success | `#245C55` | `#63C7B8` |
+| plum | `#5B2A4E` | `#B06A9E` |
+| danger | `#A3261D` | `#FF7A70` |
 
-Contrast: body 15.7:1, muted 6.2:1, muted-2 4.9:1, accent 5.7:1, accent-ink
-6.7:1 on light; all pairs pass WCAG AA in the night edition too.
+Contrast: text 13.7:1, muted 6.8:1, muted-2 5.7:1, madder 5.0:1,
+accent-ink 6.0:1, indigo text 13.5:1, saffron on indigo 6.6:1, teal on pattern
+5.5:1. The night palette passes the same AA floor.
 
 ## Typography
 
-- **Reading:** Source Serif 4, 17px/1.72 in the transcript, 16px in user notes
+- **Display:** Bricolage Grotesque 700 for the hero, 600 for titles, 500 for
+  session names. Tight tracking, max 70px.
+- **Reading:** Source Serif 4, 17.5px/1.75 in the transcript; 16.5px in notes
   and the composer. Measure 72ch.
-- **Interface/display:** Archivo, 600 for titles, 500 for session titles and
-  the empty-state heading, 400 for body UI. Display max 62px, tracking -0.04em.
-- **Apparatus:** JetBrains Mono, 11–12.5px for code, paths, counters, keys and
-  tabular figures. Tabular numerals everywhere.
-- Fonts are self-hosted from `/static/fonts` (SIL OFL 1.1).
+- **Interface:** Archivo 400/500 for controls and labels.
+- **Apparatus:** JetBrains Mono for code, paths, counters and tabular figures.
+- All four faces are self-hosted from `/static/fonts` (SIL OFL 1.1).
 
 ## Shell and layout
 
-- 1440×900: 244px session index · fluid transcript (72ch + 52px key margin) ·
-  408px apparatus. 56px running head; composer fixed to the bottom.
-- The composer is a sheet with a 76px left margin, so its text starts on the
-  same measure as the transcript.
-- 1240px: the apparatus becomes a solid drawer with a 16% tinted scrim (no
-  blur over text). 960px: the session index becomes a drawer too. 660px: the
-  composer wraps, labels collapse to icons and the key margin shrinks to 30px.
-- No horizontal scroll at 1440, 1160, 800, 660 or 375px.
+- 1440×900: 268px spool rack · fluid transcript (72ch + 64px warp) · 420px
+  pattern panel. 64px running head; the composer is fixed to the bottom.
+- The composer sheet starts at the same measure as the transcript: its 64px
+  left margin is the warp margin.
+- 1240px: the pattern panel becomes a solid drawer with a 16% indigo veil.
+  Below 960px the spool rack is a drawer too; below 660px the composer wraps and
+  the warp margin narrows to 40px.
+- No horizontal scroll at 1440, 1000, 800, 375px. The empty state fits its first
+  viewport within 7px at 1440×900 and 11px at 375×812; the remainder scrolls.
 
-## The ruling engine
+## The signature — the warp
 
-The signature is drawn, not decorative:
-
-- the keyed margin numbers every message and tool entry along a continuous
-  hairline rail;
-- the active session carries a filled cobalt square;
-- tool state is a printed mark, not a badge: a square plus small caps;
-- focus is a 2px cobalt outline with 3px offset;
-- the context meter is a graduated ruler, not a progress ring;
-- while the agent runs, a cobalt rule draws across the composer and a square
-  detent sweeps along it; on completion the sweep stops.
+- A 24px wide saffron **warp** runs from the first entry to the last, drawn as
+  four SVG-masked threads.
+- Every message, tool, notice and approval gets a **numbered knot**: a 24px
+  silk disc with a 1.5px dye ring. Knots cycle madder → saffron → teal → plum.
+- Sessions are **spools**: a 12px wound circle with the same dye cycle; the
+  active spool carries a saffron outer ring.
+- The composer carries a saffron thread and a **shuttle** diamond that sweeps
+  across it while the agent runs.
+- The empty state is a **loom plate**: five warp threads, three weft lines and a
+  shuttle moving through them, plus the official logo seal.
 
 ## Components
 
-- **Sessions:** a keyed index. Numbers in mono, titles in Archivo 500, model and
-  time in small caps; active row gets a paper surface, a hairline border and a
-  cobalt detent. Rename/delete appear on hover and focus.
-- **Transcript:** user messages are framed notes; agent messages are serif
-  text. Tool calls are `details` blocks with a mono header, a state mark and
-  full input/output on the dark code slab. Approval cards use the danger border
-  and printed decision buttons.
-- **Composer:** paper sheet, serif input, access pill, plan toggle, context
-  ruler, square send action. The access menu is a standard anchored list with
-  three levels and a confirmation for full access.
-- **Apparatus:** Files and Preview tabs, a keyed tree with hairline indent
-  guides, a code slab and an isolated preview iframe. Element selection uses
-  the cobalt overlay and numbered square badges.
-- **Settings:** a two-column manual (section rail + page) with ruled fields and
-  a provider directory. Theme cards show the validated palette; the photo flow
-  stays available.
-- **Modals:** solid paper plates with a full border, 0 radius, a serif body and
-  no decorative eyebrow. The scrim is a tint, never a blur.
+- **Sidebar:** indigo rack, official logo seal, dashed "Nova sessão" spool,
+  search as a thread line, sessions as spool rows, workspace chip and local
+  status in small caps.
+- **Transcript:** user messages are indigo patches stitched with a saffron
+  dashed border; assistant text is Source Serif on linen. Tool cards are teal
+  tinted blocks with a mono header, printed state and a dark indigo code slab.
+  Approval cards are madder proof cards with printed decisions.
+- **Composer:** indigo shuttle, serif input in silk, access pill, plan toggle,
+  graduated context ruler, madder send action. The access menu is a standard
+  anchored list with a confirmation for full access.
+- **Pattern panel:** a saffron-tinted sheet with Files and Preview tabs, a
+  keyed tree with saffron indent threads, a code slab and an isolated preview
+  iframe.
+- **Settings:** a pattern book with an indigo section rail, ruled fields and a
+  provider directory. Theme cards are fabric swatches; the photo flow is kept.
+- **Modals:** linen plates with an 8px radius, an indigo section rail in
+  settings, and no decorative eyebrow. The scrim is a 50% indigo veil.
 
 ## Motion
 
-One grammar: rules draw in 240ms `cubic-bezier(.2,.8,.2,1)`, drawers move in
-200ms, hover/focus in 120–160ms. The streaming cursor is a blinking cobalt
-block. No entrance animation replays on every streaming delta; open tool cards
-and their scroll state survive re-renders. `prefers-reduced-motion` removes all
-of it.
+One grammar: the warp is still; the knots appear with the content; the shuttle
+sweeps while the agent runs (240ms draw, 2.4s sweep); drawers move in 200ms;
+hover/focus in 120–160ms. The streaming cursor is a saffron block. Open tool
+cards and scroll position survive streaming re-renders. `prefers-reduced-motion`
+stops the shuttle and the sweep.
 
 ## Browser surfaces
 
-Selection is cobalt on paper; the caret is cobalt; scrollbars are thin and
-paper-toned; underlines use a 3px offset; focus rings are visible; numerals are
-tabular. The theme toggle offers the light technical edition and the night
-edition; agent/photo themes override the tokens and compute readable ink for
-the accent and code surfaces.
+Selection is madder on linen; the caret is madder; scrollbars are thin and
+linen-toned; links use a 3px underline offset; focus is a 2px madder outline with
+3px offset; numerals are tabular. The light/night toggle is in the running head;
+agent and photo themes override tokens and compute readable ink for the accent,
+code and indigo surfaces.
 
 ## Non-goals
 

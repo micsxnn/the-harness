@@ -84,6 +84,10 @@ class EventBus:
         with self._lock:
             self._subscribers.discard(channel)
 
+    def current(self) -> int:
+        with self._lock:
+            return self._sequence
+
     def since(self, sequence: int) -> list[dict[str, Any]]:
         with self._lock:
             return [item for item in self._history if int(item.get("seq") or 0) > sequence]
@@ -195,6 +199,7 @@ class WebController:
             options = _atomic_copy(self._theme_options)
         return {
             "app": {"name": APP_NAME, "version": APP_VERSION},
+            "seq": self.bus.current(),
             "config": self._config_snapshot(),
             "providers": [self._public_provider(p) for p in self.config.providers],
             "active_provider": self.config.data.get("active_provider"),

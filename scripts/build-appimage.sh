@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Build a self-contained AppImage for The Harness.
+# Build the desktop release: Python runtime (PyInstaller onedir) + Electron shell.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 VERSION="$(python3 -c 'from the_harness.version import APP_VERSION; print(APP_VERSION)')"
-APPDIR="dist/AppDir"
 APPIMAGE="dist/The-Harness-${VERSION}-x86_64.AppImage"
 PYI=".build-venv/bin/pyinstaller"
 
-echo "› The Harness ${VERSION}"
+echo "› The Harness ${VERSION} — release desktop"
 
 if [ ! -x "$PYI" ]; then
     echo "› criando venv de build (PyInstaller)…"
@@ -18,7 +17,7 @@ if [ ! -x "$PYI" ]; then
     .build-venv/bin/pip install pyinstaller >/dev/null
 fi
 
-echo "› PyInstaller…"
+echo "› PyInstaller (runtime Python)…"
 rm -rf dist/the-harness
 "$PYI" --noconfirm --clean --onedir \
     --name the-harness \
@@ -31,44 +30,21 @@ rm -rf dist/the-harness
     --hidden-import the_harness.web.server \
     scripts/entrypoint.py
 
-echo "› montando AppDir…"
-rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin"
-cp -a dist/the-harness/. "$APPDIR/usr/bin/"
-cp the_harness/resources/icon.png "$APPDIR/the-harness.png"
-chmod +x "$APPDIR/usr/bin/the-harness"
+echo "› Electron shell…"
+cd desktop
+if [ ! -d node_modules ] || [ ! -x node_modules/.bin/electron-builder ]; then
+    npm install --no-audit --no-fund
+fi
+rm -rf dist
+npm run dist
+cd ..
 
-cat > "$APPDIR/AppRun" <<'APPRUN'
-#!/bin/sh
-HERE="$(dirname "$(readlink -f "$0")")"
-export PATH="$HERE/usr/bin:$PATH"
-export LD_LIBRARY_PATH="$HERE/usr/bin/_internal:${LD_LIBRARY_PATH:-}"
-exec "$HERE/usr/bin/the-harness" "$@"
-APPRUN
-chmod +x "$APPDIR/AppRun"
-
-cat > "$APPDIR/the-harness.desktop" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Name=The Harness
-Comment=Local-first agent runtime for Linux
-Exec=the-harness
-Icon=the-harness
-Terminal=false
-Categories=Development;Utility;
-DESKTOP
-
-if [ ! -x .build/appimagetool ]; then
-    echo "› baixando appimagetool…"
-    curl -fL --retry 3 \
-        "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" \
-        -o .build/appimagetool
-    chmod +x .build/appimagetool
+if [ ! -f "desktop/dist/The-Harness-${VERSION}-x86_64.AppImage" ]; then
+    echo "AppImage não encontrada em desktop/dist" >&2
+    exit 1
 fi
 
-echo "› gerando ${APPIMAGE}…"
-rm -f "$APPIMAGE"
-ARCH=x86_64 .build/appimagetool --no-appstream "$APPDIR" "$APPIMAGE"
+cp "desktop/dist/The-Harness-${VERSION}-x86_64.AppImage" "$APPIMAGE"
 
 echo "› gerando latest-linux.yml…"
 python3 - "$APPIMAGE" <<'PY'

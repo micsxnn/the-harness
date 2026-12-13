@@ -10,6 +10,10 @@ The Harness is MIT-licensed. It bundles the following assets:
   Licensed under the SIL Open Font License 1.1.
   https://github.com/Omnibus-Type/Archivo
 
+- **Bricolage Grotesque** — Copyright (c) 2022 Mathieu Triay.
+  Licensed under the SIL Open Font License 1.1.
+  https://github.com/ateliertriay/bricolage
+
 - **JetBrains Mono** — Copyright (c) 2020 JetBrains s.r.o.
   Licensed under the SIL Open Font License 1.1.
   https://github.com/JetBrains/JetBrainsMono

@@ -193,7 +193,7 @@ class HarnessHandler(BaseHTTPRequestHandler):
         body = candidate.read_bytes()
         csp = (
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: https:; connect-src 'self'; frame-src 'self' http: https:; "
+            "img-src 'self' data: https:; connect-src 'self'; frame-src 'self' http: https: about: data:; "
             "font-src 'self' data:; object-src 'none'; base-uri 'self'"
         )
         self._send(200, body, _mime(candidate), {"Cache-Control": "no-cache", "Content-Security-Policy": csp})
@@ -522,8 +522,8 @@ def run_server(server: HarnessServer, open_browser: bool = True) -> None:
     host, port = server.server_address[:2]
     display_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
     url = f"http://{display_host}:{port}/?token={server.token}"
-    print(f"{APP_NAME} {APP_VERSION} — interface web em {url}")
-    print("Ctrl+C encerra. O servidor escuta apenas nesta máquina por padrão.")
+    print(f"{APP_NAME} {APP_VERSION} — interface web em {url}", flush=True)
+    print("Ctrl+C encerra. O servidor escuta apenas nesta máquina por padrão.", flush=True)
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:
