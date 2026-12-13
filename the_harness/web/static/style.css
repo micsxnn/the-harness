@@ -328,7 +328,10 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .session-row:hover { background: var(--surface-2); }
 .session-row.active { background: var(--surface); border-color: var(--border-strong); }
 .session-row.active::before { color: var(--accent); }
-.session-main { min-width: 0; flex: 1; cursor: pointer; }
+.session-main {
+  display: block; min-width: 0; flex: 1; cursor: pointer;
+  background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit;
+}
 .session-title {
   display: block; font-family: var(--font-ui); font-weight: 500; font-size: 13.5px;
   line-height: 1.3; color: var(--text);
@@ -851,8 +854,9 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .tree-row {
   display: flex; align-items: center; gap: 5px;
   padding: 4px 6px 4px 4px; cursor: pointer;
-  font-size: 11.5px; color: var(--muted);
-  border: var(--rule) solid transparent;
+  font-family: var(--font-ui); font-size: 11.5px; color: var(--muted);
+  border: var(--rule) solid transparent; width: 100%; text-align: left;
+  background: none;
 }
 .tree-row:hover { background: var(--surface-2); color: var(--text); }
 .tree-row.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--text); }

@@ -342,7 +342,7 @@ function renderSessions() {
   $("sessionList").replaceChildren(
     ...sessions.map((item) =>
       el("div", { class: "session-row" + (item.id === activeId ? " active" : ""), dataset: { id: item.id } }, [
-        el("div", { class: "session-main", title: item.title || "", onclick: () => openSession(item.id) }, [
+        el("button", { class: "session-main", type: "button", title: item.title || "", onclick: () => openSession(item.id) }, [
           el("span", { class: "session-title", text: item.title || "Sem título" }),
           el("span", {
             class: "session-sub",
@@ -534,7 +534,7 @@ async function loadTree(path = "", container = null) {
     const rows = listing.entries.map((entry) => {
       if (entry.type === "dir") {
         const children = el("div", { class: "tree-children", hidden: true });
-        const row = el("div", { class: "tree-row", dataset: { path: entry.path }, title: entry.name }, [
+        const row = el("button", { class: "tree-row", type: "button", role: "treeitem", dataset: { path: entry.path }, title: entry.name }, [
           el("span", { class: "tree-caret" }, [svg(["M9 6l6 6-6 6"])]),
           el("span", { class: "tree-icon folder" }, [svg(["M3 7h6l2 2h10v9H3z"])]),
           el("span", { class: "tree-name", text: entry.name }),
@@ -552,8 +552,10 @@ async function loadTree(path = "", container = null) {
       }
       const extension = (entry.name.split(".").pop() || "").toLowerCase();
       const html = ["html", "htm", "svg", "xhtml"].includes(extension);
-      const row = el("div", {
+      const row = el("button", {
         class: "tree-row",
+        type: "button",
+        role: "treeitem",
         title: html ? "Abrir no preview" : "Ler arquivo",
         onclick: () => (html ? openPreview(entry.path) : openFile(entry.path, row)),
       }, [

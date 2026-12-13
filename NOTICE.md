@@ -22,6 +22,8 @@ The Harness is MIT-licensed. It bundles the following assets:
   Licensed under the ISC License.
   https://github.com/lucide-icons/lucide
 
-The AppImage bundles the Python runtime. The application is a local web app:
-it serves its interface on loopback and opens it in the user's browser. No GTK
-stack, Electron runtime or remote service is bundled.
+The AppImage bundles the Python runtime and an Electron/Chromium desktop shell.
+Electron is MIT-licensed; Chromium and its third-party components carry their
+own licenses, shipped inside the Electron distribution. There is no GTK or
+WebKit dependency. The app serves its interface on loopback and never talks to a
+remote service except the provider the user configures.

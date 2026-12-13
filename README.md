@@ -24,13 +24,13 @@
 
 ## What is The Harness?
 
-The Harness is a local web application that runs an AI agent loop against any **OpenAI-compatible API**: streaming responses, visible tool calls, explicit approvals, and sessions that persist on disk.
+The Harness is a local-first agent runtime with a web interface. It runs an AI agent loop against any **OpenAI-compatible API**: streaming responses, visible tool calls, explicit approvals, and sessions that persist on disk. The desktop release wraps the same interface in an Electron window; the source run opens it in your browser.
 
 ![The Harness](docs/screenshot.png)
 
 It is deliberately small and local-first:
 
-- **Python standard library** — the runtime, the local HTTP server and the interface all ship in one process. The UI is a self-contained web app served on loopback and opened in your browser.
+- **Python standard library** — the runtime, the local HTTP server and the interface all ship in one process. The UI is a self-contained web app served on loopback; the desktop release bundles it with Chromium/Electron and the Python runtime.
 - **Your API key stays on your machine** — stored with `0600` permissions.
 - **No telemetry, no remote update check** — the only network access is your provider and the URLs you explicitly ask it to fetch.
 
@@ -71,8 +71,8 @@ If your system does not have FUSE:
 
 ### Requirements
 
-- Linux x86_64 (or any desktop with Python 3.11+ when running from source).
-- A modern browser. The app serves its own HTML, CSS and JS on `127.0.0.1`.
+- Linux x86_64. The AppImage bundles Chromium/Electron and the Python runtime; no GTK or WebKit is required.
+- Running from source: Python 3.11+ and a modern browser.
 - A provider with an OpenAI-compatible `/chat/completions` endpoint and tool calling, or the native Anthropic Messages API.
 
 ## Configure a provider
@@ -118,14 +118,15 @@ Flags: `--provider`, `--model`, `--workspace`, `--plan` (alias `--readonly`), `-
 ```bash
 git clone https://github.com/micsxnn/the-harness.git
 cd the-harness
-python3 -m the_harness          # run from source; the browser opens the UI
+python3 -m the_harness          # source run; the browser opens the UI
 python3 -m unittest discover -s tests -v
 
-./scripts/build-appimage.sh     # dist/The-Harness-<version>-x86_64.AppImage
+./scripts/build-appimage.sh     # desktop AppImage: Python runtime + Electron
 ```
 
-Only the Python standard library is required. There is no GTK, Electron or
-front-end build step: the interface is plain HTML, CSS and JS served by the app.
+The Python runtime and the UI need no front-end build step. The desktop release
+adds an Electron shell (Node/npm) and packages the Python runtime with it; the
+AppImage is what you get in the Releases page.
 
 ## Architecture
 
@@ -146,6 +147,9 @@ the_harness/
     preview.py    preview target resolution and numbered selection
     theme.py      validated CSS colors, WCAG contrast and theme store
     workspace.py  path sandbox
+  desktop/
+    main.js       Electron shell: starts the Python server and opens the window
+    package.json  Electron Builder configuration; AppImage target
 ```
 
 The UI never touches the network or the filesystem directly: the agent runs in a worker thread, tools are executed by the core, and approvals are resolved through a small gate. The browser only ever talks to `127.0.0.1`.
@@ -153,7 +157,8 @@ The UI never touches the network or the filesystem directly: the agent runs in a
 ## The interface
 
 ```bash
-python3 -m the_harness                    # open the web interface
+./The-Harness-*.AppImage                  # desktop window (release)
+python3 -m the_harness                    # source run; opens the browser
 python3 -m the_harness --no-browser       # print the URL only
 python3 -m the_harness --port 8765        # first port to try
 python3 -m the_harness --headless "..."   # terminal agent
@@ -167,9 +172,10 @@ Layout rules that keep it stable:
 - below **1240px** the workspace panel becomes a drawer and below **960px** the sidebar does too; both are solid surfaces with a light tint behind them, never a blur over the text;
 - below **660px** the composer buttons wrap and labels collapse to icons.
 
-There is one interface: the web app. It owns the same core, sessions, providers,
-themes and permission model as the headless mode. The native GTK window was
-removed, so the app no longer depends on a desktop toolkit or a WebKit runtime.
+There is one interface: the web app. The desktop release wraps it in an
+Electron window; the source run opens it in your browser. Both own the same
+core, sessions, providers, themes and permission model as the headless mode.
+The native GTK window was removed; there is no GTK or WebKit dependency.
 
 ## Security model
 
