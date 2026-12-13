@@ -2,9 +2,13 @@
 
 The Harness is MIT-licensed. It bundles the following assets:
 
-- **Inter** — Copyright (c) 2016 The Inter Project Authors.
+- **Source Serif 4** — Copyright (c) 2014-2025 Adobe (http://www.adobe.com/).
   Licensed under the SIL Open Font License 1.1.
-  https://github.com/rsms/inter
+  https://github.com/adobe-fonts/source-serif
+
+- **Archivo** — Copyright (c) 2017 Omnibus-Type.
+  Licensed under the SIL Open Font License 1.1.
+  https://github.com/Omnibus-Type/Archivo
 
 - **JetBrains Mono** — Copyright (c) 2020 JetBrains s.r.o.
   Licensed under the SIL Open Font License 1.1.
@@ -14,10 +18,6 @@ The Harness is MIT-licensed. It bundles the following assets:
   Licensed under the ISC License.
   https://github.com/lucide-icons/lucide
 
-- **GTK / libadwaita** — Copyright the GTK and GNOME contributors.
-  Licensed under the GNU LGPL 2.1+.
-  https://gtk.org · https://gnome.pages.gitlab.gnome.org/libadwaita/
-
-The AppImage bundles the Python runtime and the GTK stack so the application
-can run on a clean Linux installation. The corresponding LGPL sources are
-available from the upstream projects above.
+The AppImage bundles the Python runtime. The application is a local web app:
+it serves its interface on loopback and opens it in the user's browser. No GTK
+stack, Electron runtime or remote service is bundled.

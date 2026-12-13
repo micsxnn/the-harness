@@ -125,6 +125,17 @@ class WebControllerTest(unittest.TestCase):
         self.assertEqual(state["config"]["approval"], "auto")
         self.assertEqual(state["config"]["workspace"], str(self.workspace))
 
+    def test_custom_theme_can_be_selected_and_reset(self) -> None:
+        theme = self.controller.theme_store.save(
+            {"name": "Cobalto", "colors": {"content": "#ffffff", "accent": "#1d4ed8"}}
+        )
+        self.controller.apply_theme(theme["id"])
+        self.assertEqual(self.controller.state()["config"]["custom_theme"], theme["id"])
+        state = self.controller.update_settings({"custom_theme": ""})
+        self.assertEqual(state["config"]["custom_theme"], "")
+        with self.assertRaises(WebError):
+            self.controller.update_settings({"custom_theme": "missing-theme"})
+
     def test_preview_and_selection_are_confined_to_workspace(self) -> None:
         page = self.workspace / "index.html"
         page.write_text("<h1>Oi</h1>", encoding="utf-8")

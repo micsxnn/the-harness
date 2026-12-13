@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
 
 def main() -> int:
     argv = sys.argv[1:]
-    has_display = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
     if "--version" in argv:
         from .version import APP_VERSION
@@ -21,20 +19,12 @@ def main() -> int:
 
         return headless([arg for arg in argv if arg != "--headless"])
 
-    # A interface web é o padrão: roda em qualquer máquina com navegador e mantém
-    # a janela nativa GTK4 disponível por trás de --native.
     if "--native" in argv:
-        if not has_display:
-            print("--native precisa de uma sessão gráfica (DISPLAY/WAYLAND_DISPLAY).", file=sys.stderr)
-            print("Use a interface web: python -m the_harness --web", file=sys.stderr)
-            return 1
-        from .ui.fonts import register_fonts
+        print("A interface nativa foi removida na 0.3.0; abrindo a interface web.", file=sys.stderr)
+        argv = [arg for arg in argv if arg != "--native"]
 
-        register_fonts()
-        from .ui.app import main as gui
-
-        return gui([sys.argv[0]])
-
+    # A interface web é a única interface: o servidor embutido serve a UI em
+    # loopback e o navegador é a janela do app.
     from .web.server import launch as web_launch
 
     return web_launch([arg for arg in argv if arg != "--web"])

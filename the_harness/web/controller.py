@@ -1,7 +1,7 @@
 """Headless controller shared by the web interface and its tests.
 
-The GTK window owns the same orchestration today. This module keeps the web UI
-independent from GTK: sessions, provider selection, agent runs, approvals,
+This module is the only bridge between the browser and the runtime: sessions,
+provider selection, agent runs, approvals,
 workspace browsing and themes all live here.
 """
 
@@ -248,6 +248,16 @@ class WebController:
         if "panel_visible" in payload:
             self._panel_visible = bool(payload.get("panel_visible"))
             self.config.data["workspace_panel_visible"] = self._panel_visible
+            changed = True
+        if "custom_theme" in payload:
+            custom_theme = str(payload.get("custom_theme") or "").strip()
+            if custom_theme:
+                record = self.theme_store.load(custom_theme)
+                if record is None:
+                    raise WebError("tema não encontrado", 404)
+                self.config.data["custom_theme"] = record["id"]
+            else:
+                self.config.data["custom_theme"] = ""
             changed = True
         if "provider" in payload or "model" in payload:
             provider_id = str(payload.get("provider") or self.config.data.get("active_provider") or "")

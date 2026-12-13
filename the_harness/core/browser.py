@@ -2,7 +2,7 @@
 
 Inspired by Obscura's MCP tool loop (navigate, snapshot, click) and by
 agent-browser's stable refs: the agent reads a compact text snapshot and acts
-on numbered links instead of screenshots. The UI's WebKit panel mirrors the
+on numbered links instead of screenshots. The web preview mirrors the
 same page for the user.
 """
 

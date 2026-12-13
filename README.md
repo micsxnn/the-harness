@@ -5,8 +5,8 @@
 <h1 align="center">The Harness</h1>
 
 <p align="center">
-  <strong>A native, open-source agent runtime for Linux.</strong><br>
-  Give an LLM real tools, a workspace, permissions, and persistent sessions — in a calm, fast desktop app.
+  <strong>A local-first, open-source agent runtime for Linux.</strong><br>
+  Give an LLM real tools, a workspace, permissions, and persistent sessions — in a calm, precise web app.
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Linux-blue" alt="Platform: Linux">
-  <img src="https://img.shields.io/badge/UI-web%20%7C%20GTK4%20%2B%20libadwaita-green" alt="UI: web or GTK4 + libadwaita">
+  <img src="https://img.shields.io/badge/UI-web-green" alt="UI: web">
   <img src="https://img.shields.io/badge/language-Python-yellow" alt="Language: Python">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="License: MIT">
 </p>
@@ -24,18 +24,17 @@
 
 ## What is The Harness?
 
-The Harness is a desktop application that runs an AI agent loop against any **OpenAI-compatible API**: streaming responses, visible tool calls, explicit approvals, and sessions that persist on disk.
+The Harness is a local web application that runs an AI agent loop against any **OpenAI-compatible API**: streaming responses, visible tool calls, explicit approvals, and sessions that persist on disk.
 
 It is deliberately small and local-first:
 
-- **Python standard library** — the runtime, the local HTTP server and the interface all ship in one process. The interface is a web app that opens in your browser; the GTK4 version is still there behind `--native`.
+- **Python standard library** — the runtime, the local HTTP server and the interface all ship in one process. The UI is a self-contained web app served on loopback and opened in your browser.
 - **Your API key stays on your machine** — stored with `0600` permissions.
 - **No telemetry, no remote update check** — the only network access is your provider and the URLs you explicitly ask it to fetch.
 
-![The Harness](docs/screenshot.png)
-
 ## Features
 
+- **Technical-edition interface** — cool paper, graphite ink and a single cobalt rule, set in Source Serif 4, Archivo and JetBrains Mono. A keyed margin, printed rules and a live running rule make every tool call legible. Light and night editions.
 - **Stable web interface** — fixed rails, drawers that never cover the text you are reading, and a layout that holds from a phone to an ultrawide monitor.
 - **Streaming responses** — tokens arrive as they are generated.
 - **Real tools** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, `browser`, `preview`, `theme`, and `todo`.
@@ -48,7 +47,7 @@ It is deliberately small and local-first:
 - **Persistent sessions** — sessions live on disk, with search, rename, and delete.
 - **Workspace panel** — a folder tree, a code viewer, and an embedded browser/preview. The agent can open either target for you.
 - **Element selection** — in preview mode, click one or more elements; **Done** turns the numbered selection into a composer draft so you describe each fix.
-- **Themes from a photo** — in **Settings → Appearance** pick a photo (file, drag-and-drop, or URL) and the app pulls its palette (darkest, lightest, and most vivid tone) and builds four Apple-style themes, each checked for WCAG contrast. The photo also becomes the wallpaper.
+- **Themes from a photo** — in **Settings → Appearance** pick a photo (file, drag-and-drop, or URL) and the app pulls its palette (darkest, lightest, and most vivid tone) and builds four validated themes, each checked for WCAG contrast. The photo also becomes a subtle wallpaper.
 - **Custom themes** — the agent proposes four live theme cards with validated colors, a chat palette, and an optional background photo. **Generate 4 more** asks for another batch.
 - **Headless mode** — the same runtime runs in a terminal, for scripts and CI.
 - **17 ready providers** (Numes, OpenAI, DeepSeek, Google Gemini, OpenRouter, Groq, Mistral, xAI/Grok, Together, Cerebras, Fireworks, DeepInfra, Perplexity, Anthropic) grouped into **Cloud**, **On this machine** (Ollama, LM Studio), and **Custom** — plus any other OpenAI-compatible endpoint through its Base URL.
@@ -70,9 +69,8 @@ If your system does not have FUSE:
 
 ### Requirements
 
-- Linux x86_64 with a Wayland or X11 session.
-- GTK 4 and libadwaita are bundled inside the AppImage.
-- WebKitGTK 6 (`webkitgtk-6.0`) is optional and enables the embedded preview; without it, browser tools still work and the panel explains the missing dependency.
+- Linux x86_64 (or any desktop with Python 3.11+ when running from source).
+- A modern browser. The app serves its own HTML, CSS and JS on `127.0.0.1`.
 - A provider with an OpenAI-compatible `/chat/completions` endpoint and tool calling, or the native Anthropic Messages API.
 
 ## Configure a provider
@@ -91,15 +89,15 @@ Use **“Fetch models”** to list the models exposed by the endpoint. Select on
 
 - **Enter** sends, **Shift+Enter** inserts a newline; a numbered selection can travel in the same draft.
 - **Ctrl+N** new session, **Ctrl+,** settings, **Ctrl+B** sidebar, **Ctrl+J** workspace/preview panel, **Ctrl+L** focus the composer, **Esc** stops a run.
-- The composer pill cycles the access level:
+- The composer pill opens the access-level menu:
   - **Ask** — asks before `write`, `edit`, `bash`, and `webfetch`;
   - **Automatic** — runs everything without asking;
   - **Full access** — runs everything without asking and may touch paths outside the workspace.
 - The **Plan** toggle in the composer blocks `write`, `edit`, `bash`, and `webfetch`: the agent investigates and proposes a numbered plan, then waits for your go-ahead.
 - The workspace button at the bottom of the sidebar chooses the folder the agent can touch. Outside **Full access**, paths are sandboxed to it.
-- The right panel has **Folders** and **Preview** tabs. Preview accepts a local HTML file or an `http(s)` URL; **Select** enables click-to-select, multi-select, and numbered badges. **Done** inserts the numbered list into the composer (it does not send automatically).
+- The right panel has **Files** and **Preview** tabs. Preview accepts a local HTML file or an `http(s)` URL; **Select** enables click-to-select, multi-select, and numbered badges. **Done** inserts the numbered list into the composer (it does not send automatically).
 - **Themes** in **Settings → Appearance** (or when the agent offers options) shows up to four live cards. Choosing one applies its palette, user/chat colors, and background photo; **Generate 4 more** asks the agent for another batch.
-- **Theme from a photo** sits at the bottom of that same tab: click **Choose photo**, drop an image, or paste a URL. The app extracts three colors (darkest, lightest, and most vivid by saturation and luminance) and builds **Meia-noite**, **Grafite**, **Maré**, and **Luz do dia**, each with its contrast checked. That photo becomes the wallpaper and the surfaces turn translucent just enough to show it. You can also type “download a photo from the web and build themes from it”: the agent uses the `theme` tool with `action=photo`.
+- **Theme from a photo** sits at the bottom of that same tab: click **Choose photo**, drop an image, or paste a URL. The app extracts three colors (darkest, lightest, and most vivid by saturation and luminance) and builds **Meia-noite**, **Grafite**, **Maré**, and **Luz do dia**, each with its contrast checked. That photo becomes a subtle wallpaper and the surfaces turn translucent just enough to show it. You can also type “download a photo from the web and build themes from it”: the agent uses the `theme` tool with `action=photo`.
 - **Providers** are grouped into **Cloud** and **On this machine**; if your endpoint is not listed, pick **Custom** and fill in its Base URL — anything that speaks `/chat/completions` works.
 
 ## Headless mode
@@ -116,17 +114,16 @@ Flags: `--provider`, `--model`, `--workspace`, `--plan` (alias `--readonly`), `-
 ## Build from source
 
 ```bash
-# system packages (Arch/CachyOS names)
-sudo pacman -S python-gobject gtk4 libadwaita
-# Debian/Ubuntu: python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
-
 git clone https://github.com/micsxnn/the-harness.git
 cd the-harness
-python3 -m the_harness          # run from source
+python3 -m the_harness          # run from source; the browser opens the UI
 python3 -m unittest discover -s tests -v
 
 ./scripts/build-appimage.sh     # dist/The-Harness-<version>-x86_64.AppImage
 ```
+
+Only the Python standard library is required. There is no GTK, Electron or
+front-end build step: the interface is plain HTML, CSS and JS served by the app.
 
 ## Architecture
 
@@ -147,25 +144,16 @@ the_harness/
     preview.py    preview target resolution and numbered selection
     theme.py      validated CSS colors, WCAG contrast and theme store
     workspace.py  path sandbox
-  ui/
-    window.py     window, sessions, models, run events
-    chat.py       transcript, streaming, tool cards
-    markdown.py   small Markdown renderer
-    theme.py      dark identity, custom palette and background photo
-    theme_picker.py  four live theme cards and "Generate 4 more"
-    workspace.py  folder tree, code viewer and selectable WebKit preview
-    settings.py   appearance, agent policy, providers
 ```
 
 The UI never touches the network or the filesystem directly: the agent runs in a worker thread, tools are executed by the core, and approvals are resolved through a small gate. The browser only ever talks to `127.0.0.1`.
 
-## Web interface and native fallback
+## The interface
 
 ```bash
-python3 -m the_harness                    # web interface (default)
+python3 -m the_harness                    # open the web interface
 python3 -m the_harness --no-browser       # print the URL only
 python3 -m the_harness --port 8765        # first port to try
-python3 -m the_harness --native           # the GTK4 window
 python3 -m the_harness --headless "..."   # terminal agent
 ```
 
@@ -177,7 +165,9 @@ Layout rules that keep it stable:
 - below **1240px** the workspace panel becomes a drawer and below **960px** the sidebar does too; both are solid surfaces with a light tint behind them, never a blur over the text;
 - below **660px** the composer buttons wrap and labels collapse to icons.
 
-The GTK window and the web interface share the same core, sessions, providers, themes and permission model — switching between them changes nothing about how the agent works.
+There is one interface: the web app. It owns the same core, sessions, providers,
+themes and permission model as the headless mode. The native GTK window was
+removed, so the app no longer depends on a desktop toolkit or a WebKit runtime.
 
 ## Security model
 

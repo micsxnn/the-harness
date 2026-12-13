@@ -12,10 +12,10 @@
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent =
-    ".__harness_hover{outline:2px solid #7c9cff !important;outline-offset:2px !important;cursor:crosshair !important;}" +
-    ".__harness_pick{outline:2px dashed #b18cff !important;outline-offset:2px !important;}" +
-    ".__harness_badge{position:absolute;z-index:2147483000;background:#7c9cff;color:#fff;font:600 10px/1.5 system-ui,sans-serif;" +
-    "padding:0 4px;border-radius:4px;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.35);}";
+    ".__harness_hover{outline:2px solid #1d4ed8 !important;outline-offset:2px !important;cursor:crosshair !important;}" +
+    ".__harness_pick{outline:2px dashed #1d4ed8 !important;outline-offset:2px !important;}" +
+    ".__harness_badge{position:absolute;z-index:2147483000;background:#1d4ed8;color:#ffffff;font:600 11px/1.6 ui-monospace,SFMono-Regular,monospace;" +
+    "padding:0 4px;border:1px solid #ffffff;border-radius:0;pointer-events:none;box-shadow:0 2px 6px rgba(16,20,24,.28);}";
 
   function ensureStyle() {
     if (!document.getElementById(STYLE_ID)) (document.head || document.documentElement).append(style);

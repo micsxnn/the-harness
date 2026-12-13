@@ -22,8 +22,8 @@ lista de ferramentas para economizar contexto do modelo.
 referência*, com ações pequenas e previsíveis; a ideia de um modo "slim" que
 devolve pouco texto ao modelo; e o espelhamento da navegação no painel do usuário.
 **O que não foi usado:** o motor Rust, CDP, V8, stealth/proxy e o servidor MCP.
-O The Harness implementa o leitor em Python puro (stdlib) e usa WebKitGTK apenas
-para exibir a página ao usuário. Nenhuma linha do Obscura foi copiada.
+O The Harness implementa o leitor em Python puro (stdlib) e exibe o preview num
+iframe isolado servido pelo próprio app web. Nenhuma linha do Obscura foi copiada.
 
 ### Lightpanda — `lightpanda-io/browser`
 
@@ -56,7 +56,7 @@ A issue descreve um preview de design no desktop com inspeção do elemento até
 código-fonte. O The Harness não usa o código do OpenCode; adota a experiência de
 selecionar elementos visualmente no preview e transformar a seleção em uma
 mensagem numerada para o agente. O overlay, os badges e o botão **Concluir** são
-implementação própria em JavaScript + WebKitGTK.
+implementação própria em JavaScript no app web, dentro de um iframe isolado.
 
 ## Harness e agentes de código estudados
 
@@ -109,8 +109,8 @@ erro do navegador dizem qual ref não existe e como obter uma nova lista.
 - Extensões: <https://goose-docs.ai/docs/tutorials/custom-extensions/>
 
 Referência de arquitetura extensível por ferramentas externas. **Uso:** o
-The Harness mantém as ferramentas no núcleo, mas o navegador é opcional e falha
-de forma explícita quando o WebKitGTK não está instalado.
+The Harness mantém as ferramentas no núcleo; o preview é um iframe isolado e
+não exige WebKitGTK.
 
 ## Temas e referências visuais
 
@@ -185,9 +185,9 @@ implementação (variáveis CSS, grid, gavetas, popovers) é original.
 
 ### Referências de interface
 
-- **Apple HIG / macOS**: superfícies em camadas, separadores de 1px, menus
-  ancorados com sombra curta, faixa de foco visível e movimento curto (120–260ms).
-  Nada disso é copiado; é linguagem de interação.
+- **Apple HIG / macOS**: usado apenas como referência para a derivação de temas
+  a partir de uma foto e para a duração curta do movimento (120–260ms). A
+  interface principal é uma edição técnica independente, não um clone do macOS.
 - **Linear / Raycast**: menu de ações ancorado ao gatilho, itens com rótulo e
   descrição curta, marca de seleção à direita.
 - **VS Code / GitHub Copilot Chat**: gavetas laterais que não empurram a coluna de
@@ -212,13 +212,26 @@ implementação (variáveis CSS, grid, gavetas, popovers) é original.
   reenvio de eventos, CSP por rota e moldura `/origin` para sites externos.
 - `web/controller.py`: ponte entre o agente e a interface (estado, sessões,
   ajustes, preview, seleção, temas) sem nunca expor chaves de API.
-- `web/static/`: layout em grid com colunas fixas, gavetas responsivas, menu de
-  nível de acesso, medidor de contexto com cartão de detalhes, modal de
-  confirmação para acesso total e renderizador de Markdown próprio.
+- `web/static/`: a Edição Técnica — layout em grid com colunas fixas, margem de
+  chaves, réguas, gavetas responsivas, menu de nível de acesso, medidor de
+  contexto com escala graduada, modal de confirmação para acesso total e
+  renderizador de Markdown próprio.
 - `core/theme_photo.py`: decodificador PNG próprio (zlib + struct), quantização
   por cor, escolha de acento por saturação/luminância e seis plantas de tema no
   estilo Apple; `theme` tool com `action=photo` e upload por `multipart/form-data`
   em `POST /api/theme/photo`.
+
+### Edição Técnica (0.3.0)
+
+- **Reference setting / centre rail**: a ideia de uma margem de chaves contínua,
+  réguas de 1px, detentes quadrados e uma coluna de aparato veio da composição
+  de edições de referência e manuais técnicos, não de uma interface de terminal.
+- **Swiss technical journals / relatórios de engenharia**: escala tipográfica
+  contida, hierarquia por peso e régua, cobalto como única cor de registro.
+- **Source Serif 4, Archivo e JetBrains Mono**: fontes abertas (SIL OFL 1.1)
+  usadas para leitura, interface/display e aparato; nenhum asset foi copiado.
+- **Grafite/cobalto em vez de creme/terracota**: a paleta foi escolhida para
+  evitar o visual genérico de IA e aproximar o app de um instrumento de precisão.
 
 ## Licenças e créditos
 
@@ -241,13 +254,13 @@ pesquisa; em caso de divergência, vale o arquivo `LICENSE` do projeto original.
 
 - `core/browser.py`: leitor de HTML em `html.parser` + sessão com histórico,
   busca no DuckDuckGo, refs numéricas e snapshots truncados.
-- `ui/workspace.py`: árvore de pastas, visualizador de código e preview WebKit
-  com overlay de seleção próprio.
+- `web/static/preview.js`: overlay de seleção, badges numerados e relatório da
+  seleção a partir do iframe de preview.
 - `core/preview.py`: resolução de alvos dentro do workspace e formatação da
   mensagem numerada.
 - `core/theme.py`: validação de cores CSS, contraste WCAG, derivação de paleta
   e armazenamento em `~/.config/the-harness/themes/`.
-- `ui/theme_picker.py`: cartões de prévia, aplicação e botão **Gerar mais 4**.
+- `web/static/app.js`: cartões de prévia, aplicação e botão **Gerar mais 4**.
 - `web/controller.py` e `web/server.py`: servidor local e ponte de estado da
   interface web, com token de uso único, SSE e esconderijo de chaves.
 - `web/static/preview.js`: seleção numerada dentro do iframe em sandbox,

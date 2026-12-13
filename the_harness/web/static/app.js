@@ -35,6 +35,8 @@ const svg = (paths, cls = "") => {
   return node;
 };
 
+let layoutNarrow = null;
+
 const state = {
   data: null,
   messages: [],
@@ -48,6 +50,7 @@ const state = {
   editingProvider: null,
   folderPath: null,
   runningTools: new Set(),
+  openTools: new Set(),
   openPopover: null,
   openTip: null,
   prefs: null,
@@ -245,6 +248,7 @@ function toolSummary(name, input) {
 
 /* --------------------------------------------------------------- rendering */
 function render() {
+  if (state.data) $("app").classList.toggle("is-running", !!state.data.running);
   renderHeader();
   renderSessions();
   renderThread();
@@ -408,8 +412,17 @@ function renderThread() {
       ])
     );
   }
+  const open = new Set(
+    [...$("thread").querySelectorAll(".tool-card[open]")].map((node) => node.dataset.call || node.dataset.result)
+  );
   $("emptyState").hidden = items.length > 0;
   $("thread").replaceChildren(...items);
+  /* O transcript é redesenhado a cada delta de streaming. Sem isto, um cartão
+     de ferramenta aberto fecharia sozinho no meio da leitura. */
+  for (const node of $("thread").querySelectorAll(".tool-card")) {
+    const id = node.dataset.call || node.dataset.result;
+    if (id && (state.openTools.has(id) || open.has(id))) node.open = true;
+  }
   if (items.length && state.autoScroll) {
     const wrap = $("threadWrap");
     wrap.scrollTop = wrap.scrollHeight;
@@ -687,13 +700,30 @@ function hexAlpha(color, alpha) {
   return value || "transparent";
 }
 
+function readableInk(color, lightInk = "#f5f8fb", darkInk = "#101418") {
+  const base = relativeLuminance(color);
+  const white = 1.05 / (base + 0.05);
+  const dark = (base + 0.05) / (relativeLuminance(darkInk) + 0.05);
+  return white >= dark ? lightInk : darkInk;
+}
+
+function storedMode() {
+  try {
+    const saved = localStorage.getItem("harness.mode");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch (error) {
+    /* modo privado: segue a preferência do sistema */
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 function applyTheme(record) {
   const root = document.documentElement;
   const colors = (record && record.colors) || null;
   for (const variable of Object.keys(THEME_VARS)) root.style.removeProperty(variable);
-  ["--accent-soft", "--accent-border", "--accent-2", "--glow-1", "--glow-2"].forEach((name) => root.style.removeProperty(name));
+  ["--accent-soft", "--accent-border", "--accent-2", "--glow-1", "--glow-2", "--accent-ink", "--code-ink"].forEach((name) => root.style.removeProperty(name));
   root.dataset.themeName = "";
-  root.dataset.mode = "dark";
+  root.dataset.mode = storedMode();
   if (!colors) {
     root.style.removeProperty("--user-bubble");
     root.style.removeProperty("--user-text");
@@ -721,8 +751,29 @@ function applyTheme(record) {
     root.style.setProperty("--accent-border", hexAlpha(colors.accent, "66"));
     root.style.setProperty("--glow-1", hexAlpha(colors.accent, "1f"));
     root.style.setProperty("--glow-2", hexAlpha(colors.accent, "12"));
+    root.style.setProperty("--accent-ink", readableInk(colors.accent, "#ffffff", "#0b1016"));
+  }
+  if (colors.code) {
+    root.style.setProperty("--code-ink", readableInk(colors.code, "#f1ebdd", "#101418"));
   }
   applyBackground(record);
+}
+
+/* A edição clara e a noturna são o mesmo livro em duas luzes. Temas do agente
+   continuam mandando enquanto estiverem aplicados. */
+function toggleThemeMode() {
+  if (state.data && state.data.config && state.data.config.custom_theme_record) {
+    toast("Tema personalizado ativo. Volte à edição padrão para alternar a luz.");
+    return;
+  }
+  const next = document.documentElement.dataset.mode === "dark" ? "light" : "dark";
+  document.documentElement.dataset.mode = next;
+  try {
+    localStorage.setItem("harness.mode", next);
+  } catch (error) {
+    /* segue só nesta aba */
+  }
+  renderThemeGrid();
 }
 
 /* Foto de fundo + color cast. O véu (background_dim 0-0.85) escurece a foto
@@ -777,6 +828,7 @@ function refreshThread() {
 
 function setRunning(running) {
   if (state.data) state.data.running = running;
+  $("app").classList.toggle("is-running", !!running);
   renderComposer();
 }
 
@@ -999,6 +1051,7 @@ async function send() {
 async function openSession(id) {
   try {
     await api("/api/session/open", { id });
+    state.openTools.clear();
     if (drawerOpen("sidebar")) setCollapsed("sidebar", true);
     await refresh();
   } catch (error) {
@@ -1012,6 +1065,7 @@ async function newSession() {
     if (drawerOpen("sidebar")) setCollapsed("sidebar", true);
     state.streaming = null;
     state.runningTools.clear();
+    state.openTools.clear();
     state.lastPlan = null;
     await refresh();
     $("input").focus();
@@ -1124,6 +1178,22 @@ function settleConfirm(value) {
   if (resolve) resolve(value);
 }
 
+/* Abre acima do gatilho quando cabe; abaixo quando o topo da tela acabaria. */
+function placeFloating(node, rect) {
+  const width = node.offsetWidth;
+  const height = node.offsetHeight;
+  const left = Math.min(Math.max(10, rect.left), window.innerWidth - width - 10);
+  node.style.left = left + "px";
+  const above = rect.top - height - 8;
+  if (above >= 10) {
+    node.style.top = above + "px";
+    node.style.bottom = "auto";
+  } else {
+    node.style.top = Math.max(10, Math.min(rect.bottom + 8, window.innerHeight - height - 10)) + "px";
+    node.style.bottom = "auto";
+  }
+}
+
 function openPopover(id, trigger) {
   closePopover();
   const menu = $(id);
@@ -1131,12 +1201,7 @@ function openPopover(id, trigger) {
   menu.hidden = false;
   syncScrim();
   if (trigger) {
-    const rect = trigger.getBoundingClientRect();
-    const width = menu.offsetWidth;
-    const left = Math.min(Math.max(10, rect.left), window.innerWidth - width - 10);
-    menu.style.left = left + "px";
-    menu.style.bottom = window.innerHeight - rect.top + 8 + "px";
-    menu.style.top = "auto";
+    placeFloating(menu, trigger.getBoundingClientRect());
     trigger.setAttribute("aria-expanded", "true");
   }
   state.openPopover = id;
@@ -1159,12 +1224,7 @@ function showTip(id, anchor) {
   if (!tip || !anchor) return;
   tip.hidden = false;
   state.openTip = id;
-  const rect = anchor.getBoundingClientRect();
-  const width = tip.offsetWidth;
-  const left = Math.min(Math.max(10, rect.left), window.innerWidth - width - 10);
-  tip.style.left = left + "px";
-  tip.style.bottom = window.innerHeight - rect.top + 10 + "px";
-  tip.style.top = "auto";
+  placeFloating(tip, anchor.getBoundingClientRect());
 }
 
 function hideTip(id) {
@@ -1195,6 +1255,7 @@ function setCollapsed(which, collapsed) {
 function applyLayout() {
   const narrow = window.matchMedia("(max-width: 960px)").matches;
   const overlay = window.matchMedia("(max-width: 1240px)").matches;
+  layoutNarrow = narrow;
   if (narrow) setCollapsed("sidebar", true);
   else if (state.prefs) setCollapsed("sidebar", !!state.prefs.sidebar);
   if (overlay) setCollapsed("panel", true);
@@ -1375,15 +1436,19 @@ function renderThemeGrid() {
   const data = state.data;
   if (!data) return;
   const current = data.config.custom_theme;
+  const night = document.documentElement.dataset.mode === "dark";
+  const swatches = night
+    ? ["#0d1117", "#141b23", "#6ea8ff", "#e8eef5"]
+    : ["#e9edf1", "#f4f6f8", "#1d4ed8", "#101418"];
   const cards = [
     el("button", {
       class: "theme-swatch" + (!current ? " active" : ""),
       type: "button",
       onclick: () => resetTheme(),
     }, [
-      el("div", { class: "swatch-strip" }, ["#0a0b0e", "#101217", "#7c9cff", "#eef1f7"].map((color) => el("span", { style: "background:" + color }))),
-      el("div", { class: "swatch-name", text: "Escuro padrão" }),
-      el("div", { class: "swatch-sub", text: "sem tema personalizado" }),
+      el("div", { class: "swatch-strip" }, swatches.map((color) => el("span", { style: "background:" + color }))),
+      el("div", { class: "swatch-name", text: (night ? "Noturna" : "Clara") + " · edição padrão" }),
+      el("div", { class: "swatch-sub", text: "papel, grafite e cobalto" }),
     ]),
   ];
   for (const theme of data.themes || []) {
@@ -1416,11 +1481,11 @@ function renderThemeOptions() {
     ...options.map((option) => {
       const colors = option.colors || {};
       return el("button", { class: "theme-card", type: "button", onclick: () => applyThemeId(option.id) }, [
-        el("div", { class: "theme-preview", style: "background:" + (colors.content || "#101217") }, [
-          el("div", { class: "mini-bar", style: "background:" + (colors.accent || "#7c9cff") }),
-          el("div", { class: "mini-row", style: "background:" + (colors.text || "#ffffff") }),
-          el("div", { class: "mini-row", style: "background:" + (colors.text || "#ffffff") + ";width:46%" }),
-          el("div", { class: "mini-btn-ghost", style: "background:" + (colors.accent || "#7c9cff") }),
+        el("div", { class: "theme-preview", style: "background:" + (colors.content || "#141b23") }, [
+          el("div", { class: "mini-bar", style: "background:" + (colors.accent || "#6ea8ff") }),
+          el("div", { class: "mini-row", style: "background:" + (colors.text || "#e8eef5") }),
+          el("div", { class: "mini-row", style: "background:" + (colors.text || "#e8eef5") + ";width:46%" }),
+          el("div", { class: "mini-btn-ghost", style: "background:" + (colors.accent || "#6ea8ff") }),
         ]),
         el("div", { class: "theme-copy" }, [
           el("strong", { text: option.name || "Tema" }),
@@ -1562,14 +1627,20 @@ async function applyThemeId(id) {
   }
 }
 
-function resetTheme() {
-  if (state.data) {
-    state.data.config.custom_theme = "";
-    state.data.config.custom_theme_record = null;
+async function resetTheme() {
+  try {
+    const data = await api("/api/settings", { custom_theme: "" });
+    if (state.data) {
+      state.data.config = data.config;
+      state.data.config.custom_theme = "";
+      state.data.config.custom_theme_record = null;
+    }
+    applyTheme(null);
+    renderThemeGrid();
+    toast("Edição padrão restaurada");
+  } catch (error) {
+    report(error);
   }
-  applyTheme(null);
-  renderThemeGrid();
-  toast("Tema escuro restaurado");
 }
 
 async function saveSettings() {
@@ -1751,6 +1822,7 @@ function bind() {
   });
   $("finishSelection").addEventListener("click", finishSelection);
   $("openSettings").addEventListener("click", () => openSettings());
+  if ($("themeToggle")) $("themeToggle").addEventListener("click", toggleThemeMode);
   $("modelButton").addEventListener("click", () => {
     openModal("modelModal");
     $("modelSearch").value = "";
@@ -1888,6 +1960,14 @@ function bind() {
       $("input").focus();
     })
   );
+  $("thread").addEventListener("toggle", (event) => {
+    const card = event.target.closest(".tool-card");
+    if (!card) return;
+    const id = card.dataset.call || card.dataset.result;
+    if (!id) return;
+    if (card.open) state.openTools.add(id);
+    else state.openTools.delete(id);
+  }, true);
   $("thread").addEventListener("click", (event) => {
     const copy = event.target.closest(".copy-code");
     if (!copy) return;
@@ -1903,6 +1983,8 @@ function bind() {
     state.autoScroll = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 140;
   });
   window.addEventListener("resize", () => {
+    const narrow = window.matchMedia("(max-width: 960px)").matches;
+    if (narrow !== layoutNarrow) applyLayout();
     syncScrim();
     closePopover();
     hideTip("contextTip");
@@ -1944,8 +2026,13 @@ function bind() {
     } else if (meta && event.key === ",") {
       event.preventDefault();
       openSettings();
+    } else if (meta && key === "l") {
+      event.preventDefault();
+      $("input").focus();
     } else if (event.key === "Escape") {
-      dismissOverlays();
+      const overlay = state.openPopover || document.querySelector(".modal:not([hidden])") || isOverlayOpen();
+      if (overlay) dismissOverlays();
+      else if (state.data && state.data.running) stop();
     }
   });
 }

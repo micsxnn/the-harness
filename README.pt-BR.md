@@ -5,8 +5,8 @@
 <h1 align="center">The Harness</h1>
 
 <p align="center">
-  <strong>Um runtime de agentes nativo e open-source para Linux.</strong><br>
-  Dê a um LLM ferramentas reais, um workspace, permissões e sessões persistentes — em um app desktop calmo e rápido.
+  <strong>Um runtime de agentes local-first e open-source para Linux.</strong><br>
+  Dê a um LLM ferramentas reais, um workspace, permissões e sessões persistentes — em um app web calmo e preciso.
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/plataforma-Linux-blue" alt="Plataforma: Linux">
-  <img src="https://img.shields.io/badge/UI-web%20%7C%20GTK4%20%2B%20libadwaita-green" alt="UI: web ou GTK4 + libadwaita">
+  <img src="https://img.shields.io/badge/UI-web-green" alt="UI: web">
   <img src="https://img.shields.io/badge/linguagem-Python-yellow" alt="Linguagem: Python">
   <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-lightgrey" alt="Licença: MIT">
 </p>
@@ -24,18 +24,17 @@
 
 ## O que é o The Harness?
 
-O The Harness é um aplicativo desktop que executa um loop de agente de IA contra qualquer API **compatível com OpenAI**: respostas em streaming, chamadas de ferramentas visíveis, aprovações explícitas e sessões que persistem no disco.
+O The Harness é um app web local que executa um loop de agente de IA contra qualquer API **compatível com OpenAI**: respostas em streaming, chamadas de ferramentas visíveis, aprovações explícitas e sessões que persistem no disco.
 
 Ele é propositalmente pequeno e local-first:
 
-- **Somente a biblioteca padrão do Python** — o runtime, o servidor HTTP local e a interface rodam num processo só. A interface é web e abre no seu navegador; a versão GTK4 continua disponível com `--native`.
+- **Somente a biblioteca padrão do Python** — o runtime, o servidor HTTP local e a interface rodam num processo só. A UI é um app web autocontido, servido em loopback e aberto no seu navegador.
 - **Sua chave de API fica na sua máquina** — armazenada com permissões `0600`.
 - **Sem telemetria, sem verificação remota de atualização** — o único acesso à rede é o seu provedor e as URLs que você pede explicitamente para buscar.
 
-![The Harness](docs/screenshot.png)
-
 ## Recursos
 
+- **Interface de edição técnica** — papel frio, grafite e uma única régua cobalto, em Source Serif 4, Archivo e JetBrains Mono. Margem de chaves, réguas impressas e uma régua viva tornam cada chamada de ferramenta legível. Edição clara e noturna.
 - **Interface web estável** — colunas fixas, painéis que nunca cobrem o texto que você está lendo e um layout que se mantém do celular ao monitor ultrawide.
 - **Respostas em streaming** — os tokens chegam conforme são gerados.
 - **Ferramentas reais** — `read`, `write`, `edit`, `list`, `glob`, `grep`, `bash`, `webfetch`, `browser`, `preview`, `theme` e `todo`.
@@ -48,7 +47,7 @@ Ele é propositalmente pequeno e local-first:
 - **Sessões persistentes** — as sessões ficam no disco, com busca, renomeação e exclusão.
 - **Painel de workspace** — árvore de pastas, visualizador de código e navegador/preview embutido. O agente pode abrir o alvo para você.
 - **Seleção de elementos** — no preview, clique em um ou mais elementos; **Concluir** transforma a seleção numerada em rascunho no compositor para você descrever cada ajuste.
-- **Temas a partir de uma foto** — em **Ajustes → Aparência** você escolhe uma foto (arquivo, arrastar ou URL) e o app tira a paleta dela (tom escuro, claro e cor de acento) e monta quatro temas no estilo de interface da Apple, todos com contraste WCAG conferido. A foto também vira o papel de parede.
+- **Temas a partir de uma foto** — em **Ajustes → Aparência** você escolhe uma foto (arquivo, arrastar ou URL) e o app tira a paleta dela (tom escuro, claro e cor de acento) e monta quatro temas validados, todos com contraste WCAG conferido. A foto também vira um papel de parede discreto.
 - **Temas personalizados** — o agente propõe quatro cartões ao vivo com cores validadas, paleta do chat e foto de fundo opcional. **Gerar mais 4** pede outra leva.
 - **Modo headless** — o mesmo runtime roda no terminal, para scripts e CI.
 - **17 provedores prontos** (Numes, OpenAI, DeepSeek, Google Gemini, OpenRouter, Groq, Mistral, xAI/Grok, Together, Cerebras, Fireworks, DeepInfra, Perplexity e Anthropic), agrupados em **Nuvem**, **Na máquina** (Ollama, LM Studio) e **Personalizado**, além de qualquer outro endpoint compatível com OpenAI pela Base URL.
@@ -70,9 +69,8 @@ Se o seu sistema não tiver FUSE:
 
 ### Requisitos
 
-- Linux x86_64 com sessão Wayland ou X11.
-- GTK 4 e libadwaita já vêm embutidos no AppImage.
-- WebKitGTK 6 (`webkitgtk-6.0`) é opcional e habilita o preview embutido; sem ele, as ferramentas de navegador continuam funcionando e o painel explica a dependência ausente.
+- Linux x86_64 (ou qualquer desktop com Python 3.11+ ao rodar do código-fonte).
+- Um navegador moderno. O app serve o próprio HTML, CSS e JS em `127.0.0.1`.
 - Um provedor com endpoint `/chat/completions` compatível com OpenAI e suporte a tool calling, ou a API nativa de Messages da Anthropic.
 
 ## Configurar um provedor
@@ -91,15 +89,15 @@ Use **“Buscar modelos”** para listar os modelos expostos pelo endpoint. Sele
 
 - **Enter** envia, **Shift+Enter** insere uma quebra de linha.
 - **Ctrl+N** nova sessão, **Ctrl+,** ajustes, **Ctrl+B** barra lateral, **Ctrl+J** painel de workspace/preview, **Ctrl+L** foca o compositor, **Esc** interrompe a execução.
-- A pílula do compositor alterna o nível de acesso:
+- A pílula do compositor abre o menu de nível de acesso:
   - **Aprovar** — pede confirmação antes de `write`, `edit`, `bash` e `webfetch`;
   - **Automático** — executa tudo sem pedir;
   - **Acesso total** — executa tudo sem pedir e pode tocar caminhos fora do workspace.
 - O botão **Plano** no compositor desliga `write`, `edit`, `bash` e `webfetch`: o agente investiga e propõe um plano numerado, então espera sua liberação.
 - O botão de workspace, na parte inferior da barra lateral, escolhe a pasta que o agente pode tocar. Fora do **Acesso total**, os caminhos ficam restritos a ela.
-- O painel direito tem as abas **Pastas** e **Preview**. O preview aceita um HTML local ou uma URL `http(s)`; **Selecionar** ativa clique, multi-seleção e badges numerados. **Concluir** insere a lista numerada no compositor (não envia sozinho).
+- O painel direito tem as abas **Arquivos** e **Preview**. O preview aceita um HTML local ou uma URL `http(s)`; **Selecionar** ativa clique, multi-seleção e badges numerados. **Concluir** insere a lista numerada no compositor (não envia sozinho).
 - **Temas** em **Ajustes → Aparência** (ou quando o agente oferece opções) mostra até quatro cartões ao vivo. Escolher um aplica paleta, cores do chat/usuário e foto de fundo; **Gerar mais 4** pede outra leva.
-- **Tema a partir de uma foto** fica no fim da mesma aba: clique na área **Escolher foto**, arraste uma imagem ou cole uma URL. O app extrai três cores (a mais escura, a mais clara e a mais viva, medida por saturação e luminância) e monta **Meia-noite**, **Grafite**, **Maré** e **Luz do dia**, cada um com contraste conferido. A mesma foto passa a ser o papel de parede e as superfícies ficam translúcidas só o bastante para ela aparecer. Se preferir, escreva no chat “baixe uma foto da web e gere temas a partir dela”: o agente usa a ferramenta `theme` com `action=photo`.
+- **Tema a partir de uma foto** fica no fim da mesma aba: clique na área **Escolher foto**, arraste uma imagem ou cole uma URL. O app extrai três cores (a mais escura, a mais clara e a mais viva, medida por saturação e luminância) e monta **Meia-noite**, **Grafite**, **Maré** e **Luz do dia**, cada um com contraste conferido. A mesma foto passa a ser um papel de parede discreto e as superfícies ficam translúcidas só o bastante para ela aparecer. Se preferir, escreva no chat “baixe uma foto da web e gere temas a partir dela”: o agente usa a ferramenta `theme` com `action=photo`.
 - **Provedores** ficam agrupados em **Nuvem** e **Na máquina**; se o seu endpoint não estiver na lista, escolha **Personalizado** e informe a Base URL — tudo o que fala o protocolo de `/chat/completions` funciona.
 
 ## Modo headless
@@ -116,17 +114,16 @@ Flags: `--provider`, `--model`, `--workspace`, `--readonly`, `--save`, `--versio
 ## Compilar a partir do código-fonte
 
 ```bash
-# pacotes do sistema (nomes do Arch/CachyOS)
-sudo pacman -S python-gobject gtk4 libadwaita
-# Debian/Ubuntu: python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
-
 git clone https://github.com/micsxnn/the-harness.git
 cd the-harness
-python3 -m the_harness          # rodar a partir do código-fonte
+python3 -m the_harness          # rodar do código-fonte; o navegador abre a UI
 python3 -m unittest discover -s tests -v
 
 ./scripts/build-appimage.sh     # dist/The-Harness-<versão>-x86_64.AppImage
 ```
+
+Só a biblioteca padrão do Python é necessária. Não há GTK, Electron nem etapa
+de build do front-end: a interface é HTML, CSS e JS simples servidos pelo app.
 
 ## Arquitetura
 
@@ -146,25 +143,16 @@ the_harness/
     preview.py    resolução de alvos e seleção numerada
     theme.py      cores CSS validadas, contraste WCAG e armazenamento
     workspace.py  sandbox de caminhos
-  ui/
-    window.py     janela, sessões, modelos, eventos de execução
-    chat.py       transcript, streaming, cartões de ferramentas
-    markdown.py   renderizador Markdown enxuto
-    theme.py      identidade escura, paleta personalizada e foto de fundo
-    theme_picker.py  quatro cartões ao vivo e "Gerar mais 4"
-    workspace.py  árvore de pastas, código e preview WebKit selecionável
-    settings.py   aparência, política do agente, provedores
 ```
 
 A UI nunca toca na rede ou no sistema de arquivos diretamente: o agente roda em uma thread de trabalho, as ferramentas são executadas pelo core e as aprovações passam por um pequeno gate. O navegador só conversa com `127.0.0.1`.
 
-## Interface web e fallback nativo
+## A interface
 
 ```bash
-python3 -m the_harness                    # interface web (padrão)
+python3 -m the_harness                    # abrir a interface web
 python3 -m the_harness --no-browser       # só mostra a URL
 python3 -m the_harness --port 8765        # primeira porta a tentar
-python3 -m the_harness --native           # a janela GTK4
 python3 -m the_harness --headless "..."   # agente no terminal
 ```
 
@@ -176,7 +164,9 @@ Regras de layout que mantêm tudo estável:
 - abaixo de **1240px** o painel do workspace vira gaveta e, abaixo de **960px**, a barra lateral também; os dois são superfícies sólidas com um leve sombreado atrás, nunca um desfoque por cima do texto;
 - abaixo de **660px** os botões do composer quebram linha e os rótulos viram ícones.
 
-A janela GTK e a interface web compartilham o mesmo core, sessões, provedores, temas e modelo de permissões — trocar de interface não muda nada em como o agente trabalha.
+Há uma interface só: o app web. Ele é dono do mesmo core, sessões, provedores,
+temas e modelo de permissões do modo headless. A janela GTK nativa foi removida,
+então o app não depende mais de um toolkit de desktop nem de um runtime WebKit.
 
 ## Modelo de segurança
 

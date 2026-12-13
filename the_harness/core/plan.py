@@ -1,6 +1,6 @@
 """The task plan (`todo` tool) as data, shared by the agent and the UI.
 
-Kept free of GTK imports so it can be used by the core and tested headlessly.
+Kept free of UI imports so it can be used by the core and tested headlessly.
 """
 
 from __future__ import annotations

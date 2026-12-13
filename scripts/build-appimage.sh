@@ -18,12 +18,9 @@ if [ ! -x "$PYI" ]; then
     .build-venv/bin/pip install pyinstaller >/dev/null
 fi
 
-echo "› renderizando ícones…"
-python3 scripts/render_icons.py >/dev/null
-
 echo "› PyInstaller…"
 rm -rf dist/the-harness
-"$PYI" --noconfirm --clean --onedir --windowed \
+"$PYI" --noconfirm --clean --onedir \
     --name the-harness \
     --paths . \
     --distpath dist \
@@ -32,22 +29,7 @@ rm -rf dist/the-harness
     --add-data "$(pwd)/the_harness/resources:the_harness/resources" \
     --add-data "$(pwd)/the_harness/web/static:the_harness/web/static" \
     --hidden-import the_harness.web.server \
-    --hidden-import gi.repository.Adw \
-    --hidden-import gi.repository.Gtk \
-    --hidden-import gi.repository.Gdk \
-    --hidden-import gi.repository.Gio \
-    --hidden-import gi.repository.GLib \
-    --hidden-import gi.repository.Pango \
     scripts/entrypoint.py
-
-INTERNAL="dist/the-harness/_internal"
-echo "› enxugando o bundle…"
-rm -rf "$INTERNAL/share/icons" "$INTERNAL/share/locale" 2>/dev/null || true
-rm -f "$INTERNAL"/libgtk-3.so.* "$INTERNAL"/libgdk-3.so.* 2>/dev/null || true
-rm -f "$INTERNAL"/gi_typelibs/Gtk-3.0.typelib \
-      "$INTERNAL"/gi_typelibs/Gdk-3.0.typelib \
-      "$INTERNAL"/gi_typelibs/GdkX11-3.0.typelib \
-      "$INTERNAL"/gi_typelibs/GdkWayland-3.0.typelib 2>/dev/null || true
 
 echo "› montando AppDir…"
 rm -rf "$APPDIR"
@@ -60,11 +42,7 @@ cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
-export GTK_THEME="Adwaita:dark"
 export LD_LIBRARY_PATH="$HERE/usr/bin/_internal:${LD_LIBRARY_PATH:-}"
-export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-export GSETTINGS_SCHEMA_DIR="$HERE/usr/bin/_internal/share/glib-2.0/schemas:${GSETTINGS_SCHEMA_DIR:-}"
-export GI_TYPELIB_PATH="$HERE/usr/bin/_internal/gi_typelibs:${GI_TYPELIB_PATH:-}"
 exec "$HERE/usr/bin/the-harness" "$@"
 APPRUN
 chmod +x "$APPDIR/AppRun"
@@ -73,12 +51,11 @@ cat > "$APPDIR/the-harness.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=The Harness
-Comment=Native agent runtime for Linux
+Comment=Local-first agent runtime for Linux
 Exec=the-harness
 Icon=the-harness
 Terminal=false
 Categories=Development;Utility;
-StartupWMClass=com.micsxnn.TheHarness
 DESKTOP
 
 if [ ! -x .build/appimagetool ]; then
