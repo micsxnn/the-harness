@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+linux
 
 ## Users
 
@@ -24,16 +24,17 @@ and come back to the work later — without leaving the app or losing trust.
 ## Positioning
 
 A local-first agent runtime with transparent tool use, an explicit permission
-model and sessions that persist on disk. The interface is served by the app
-itself over loopback and has no account, telemetry, cloud sync or Electron
-shell. A neighboring chat product cannot truthfully copy the combination of
-workspace sandbox, per-action approvals and a web UI that owns the whole
-runtime.
+model and sessions that persist on disk. The interface is a native
+GTK4/libadwaita window that owns the whole runtime: no account, telemetry,
+cloud sync or Electron shell. A neighboring chat product cannot truthfully copy
+the combination of workspace sandbox, per-action approvals and a native desktop
+app that drives the agent loop, the tools and the session store directly.
 
 ## Operating Context
 
-- The runtime, HTTP server and interface run in one Python process on the
-  user's machine; the browser talks only to `127.0.0.1`.
+- The runtime and the native window run in one Python process on the user's
+  machine. An optional loopback server (`--web`) still exposes the same
+  controller to a browser for remote previews and tests.
 - Work happens inside a chosen workspace folder. File tools are sandboxed to
   it; full access is a deliberate, confirmed mode.
 - `write`, `edit`, `bash`, `webfetch` and `browser` pass through approval
@@ -54,10 +55,16 @@ runtime.
   sessions with search/rename/delete, 17 provider presets plus any compatible
   base URL, photo-derived themes with WCAG-checked contrast, local preview and
   numbered element selection.
-- Python standard library only for the runtime and server; the interface is
-  plain HTML, CSS and JavaScript with no build step.
-- The web UI is the only interface. The native GTK4/libadwaita window was
-  removed by explicit user decision; no design or behavior may depend on it.
+- Python standard library only for the runtime and server. The window is
+  GTK4/libadwaita through PyGObject; the optional web UI is plain HTML, CSS and
+  JavaScript with no build step.
+- The native window is the default and only desktop interface. The web UI is a
+  secondary face kept for previews, tests and remote use; both drive the same
+  `WebController`, so neither may fork behavior.
+- Dark mode only: the window forces `Adw.ColorScheme.FORCE_DARK`. Custom themes
+  may change the accent colour and add a wallpaper, never re-skin the widgets.
+- Icons are freedesktop symbolic names resolved from the user's icon theme with
+  a safe fallback. No bundled icon fonts, PNGs or bitmaps.
 - No telemetry, no remote update check, no network access except the configured
   provider and explicit `webfetch`/`browser` calls.
 - The server binds to loopback, uses a one-time token that becomes an
@@ -71,15 +78,16 @@ runtime.
   brand seal and must appear in the app. It is never replaced by a generic glyph.
 - The product is calm, private and precise. The interface should disappear
   behind the conversation and make tool use legible and trustworthy.
-- The user explicitly asked for a completely new visual world, not a polish of
-  the current dark-glass look, and for the most beautiful result achievable.
-  The current world is **O Tear** (loom): linen, indigo, madder and saffron.
-- The app is fully web. Removing the native UI is authorized and irreversible.
+- The user explicitly asked for a beautiful native interface that preserves
+  every function, then narrowed it to **dark only**. The world is native
+  Adwaita dark: calm surfaces, one accent, generous spacing and system icons.
+- The native window replaced the web UI as the default. `--web` remains a
+  supported secondary face; the web design is kept, not extended.
 
 ## Evidence on Hand
 
 - Repository docs (`README.md`, `README.pt-BR.md`, `docs/DESIGN.md`,
-  `docs/referencias.md`), the full source and a test suite of 172 tests.
+  `docs/referencias.md`), the full source and a test suite of 179 tests plus 26 subtests.
 - No real customer testimonials, benchmarks or commercial claims exist; future
   work must not fabricate them.
 

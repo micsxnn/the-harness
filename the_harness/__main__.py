@@ -1,4 +1,10 @@
-"""Entry point for `python -m the_harness` and the PyInstaller build."""
+"""Entry point for `python -m the_harness` and the release bundle.
+
+The default window is the native GTK4/libadwaita application. ``--web`` keeps
+the loopback web interface available (useful for remote previews, tests and
+the historical browser workflow); ``--headless`` runs the same runtime in a
+terminal.
+"""
 
 from __future__ import annotations
 
@@ -19,15 +25,16 @@ def main() -> int:
 
         return headless([arg for arg in argv if arg != "--headless"])
 
-    if "--native" in argv:
-        print("A interface nativa foi removida na 0.3.0; abrindo a interface web.", file=sys.stderr)
-        argv = [arg for arg in argv if arg != "--native"]
+    if "--web" in argv:
+        from .web.server import launch as web_launch
 
-    # A interface web é a única interface: o servidor embutido serve a UI em
-    # loopback e o navegador é a janela do app.
-    from .web.server import launch as web_launch
+        return web_launch([arg for arg in argv if arg != "--web"])
 
-    return web_launch([arg for arg in argv if arg != "--web"])
+    # Native window (the default). `--native` stays accepted for scripts that
+    # predate 0.4.0.
+    from .ui.app import main as native_main
+
+    return native_main([sys.argv[0], *[arg for arg in argv if arg != "--native"]])
 
 
 if __name__ == "__main__":

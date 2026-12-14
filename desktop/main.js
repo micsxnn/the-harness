@@ -15,11 +15,11 @@ const isPackaged = app.isPackaged;
 function pythonCommand() {
   if (isPackaged) {
     const command = path.join(process.resourcesPath, "python", "the-harness");
-    return { command, args: ["--no-browser", "--port", "0"], cwd: path.dirname(command) };
+    return { command, args: ["--web", "--no-browser", "--port", "0"], cwd: path.dirname(command) };
   }
   return {
     command: process.env.PYTHON || "python3",
-    args: ["-u", "-m", "the_harness", "--no-browser", "--port", "0"],
+    args: ["-u", "-m", "the_harness", "--web", "--no-browser", "--port", "0"],
     cwd: path.join(__dirname, ".."),
   };
 }

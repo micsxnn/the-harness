@@ -1,6 +1,7 @@
 # Third-party notices
 
-The Harness is MIT-licensed. It bundles the following assets:
+The Harness is MIT-licensed. The optional web interface bundles the following
+assets; the native window bundles no fonts or icons and uses the system theme:
 
 - **Source Serif 4** — Copyright (c) 2014-2025 Adobe (http://www.adobe.com/).
   Licensed under the SIL Open Font License 1.1.
@@ -22,8 +23,19 @@ The Harness is MIT-licensed. It bundles the following assets:
   Licensed under the ISC License.
   https://github.com/lucide-icons/lucide
 
-The AppImage bundles the Python runtime and an Electron/Chromium desktop shell.
-Electron is MIT-licensed; Chromium and its third-party components carry their
-own licenses, shipped inside the Electron distribution. There is no GTK or
-WebKit dependency. The app serves its interface on loopback and never talks to a
-remote service except the provider the user configures.
+The native AppImage bundles the Python runtime plus the GTK4/Gdk/Gsk/Pango,
+libadwaita and WebKitGTK typelibs needed to start the window. Those libraries
+are dynamically linked from the host system and keep their own licenses:
+
+- **GTK / GDK / GSK** — LGPL-2.1-or-later (https://www.gtk.org).
+- **libadwaita** — LGPL-2.1-or-later (https://gitlab.gnome.org/GNOME/libadwaita).
+- **PyGObject** — LGPL-2.1-or-later (https://pygobject.gnome.org).
+- **WebKitGTK** — LGPL-2.1-or-later; optional, used only for the HTML preview.
+- **PyInstaller** — GPL-2.0-or-later with the bootloader exception
+  (https://pyinstaller.org), used only to assemble the release bundle.
+- **Adwaita icon theme** — LGPL-3.0-or-later / CC-BY-SA-3.0
+  (https://gitlab.gnome.org/GNOME/adwaita-icon-theme); the AppImage carries a
+  copy of the host theme so the window never renders without icons.
+
+The interface talks only to the provider the user configures and to explicit
+`webfetch`/`browser` requests. The optional web server binds to loopback.

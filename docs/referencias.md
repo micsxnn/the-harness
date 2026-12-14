@@ -221,6 +221,23 @@ implementação (variáveis CSS, grid, gavetas, popovers) é original.
   estilo Apple; `theme` tool com `action=photo` e upload por `multipart/form-data`
   em `POST /api/theme/photo`.
 
+### Janela nativa (0.4.0)
+
+- **GTK4 + libadwaita**: widgets nativos, `Adw.ToolbarView`, `Adw.OverlaySplitView`,
+  `Adw.PreferencesDialog`, `Adw.AlertDialog` e `Adw.AboutDialog`; o esquema escuro
+  vem de `Adw.StyleManager` (`FORCE_DARK`).
+- **Ícones Freedesktop**: cada glifo é um nome `*-symbolic` resolvido do tema do
+  sistema, com fallback para `image-missing-symbolic`; nenhum PNG ou fonte de
+  ícone é embutido.
+- **PyGObject**: a ponte Python ↔ GTK4/libadwaita usada pela janela.
+- **PyInstaller**: monta o bundle da release; os hooks locais para
+  `gi.repository.Gtk` e `gi.repository.Gdk` existem porque o hook padrão só
+  conhece GTK 3.
+- **Créditos de UI**: a estrutura de três colunas, os cartões de ferramenta e o
+  preview com seleção numerada vêm do design do próprio projeto. A janela GTK4
+  anterior (removida em 0.3.0) serviu de base para `chat.py`, `composer.py` e
+  `workspace.py`, reescritos sobre o `WebController`.
+
 ### O Tear (0.3.0)
 
 - **Tecelagem manual / urdidura e trama**: o fio contínuo, os nós numerados, os

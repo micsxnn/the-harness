@@ -1,6 +1,6 @@
 {
   "name": "the-harness-desktop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "The Harness desktop shell — a local-first agent runtime with a web UI.",
   "main": "main.js",
   "author": "Micael San Pedro",
